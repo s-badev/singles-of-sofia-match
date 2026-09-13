@@ -1,0 +1,198 @@
+import type {
+  CompatibilityMatrix,
+  MatchingConfig,
+  NormalizationConfig,
+} from "./types";
+import { deepFreeze } from "./utils";
+
+const relationshipIntentMatrix: CompatibilityMatrix = {
+  marriage: {
+    marriage: 10_000,
+    long_term: 9_000,
+    open_to_long_term: 7_000,
+    casual: 0,
+    unsure: 3_000,
+  },
+  long_term: {
+    marriage: 9_000,
+    long_term: 10_000,
+    open_to_long_term: 8_500,
+    casual: 1_000,
+    unsure: 4_000,
+  },
+  open_to_long_term: {
+    marriage: 7_000,
+    long_term: 8_500,
+    open_to_long_term: 10_000,
+    casual: 4_000,
+    unsure: 6_000,
+  },
+  casual: {
+    marriage: 0,
+    long_term: 1_000,
+    open_to_long_term: 4_000,
+    casual: 10_000,
+    unsure: 5_000,
+  },
+  unsure: {
+    marriage: 3_000,
+    long_term: 4_000,
+    open_to_long_term: 6_000,
+    casual: 5_000,
+    unsure: 6_000,
+  },
+};
+
+const familyPlanMatrix: CompatibilityMatrix = {
+  wants_children: {
+    wants_children: 10_000,
+    open_to_children: 8_000,
+    does_not_want_children: 0,
+    has_children_open_to_more: 9_000,
+    has_children_no_more: 1_000,
+    unsure: 4_000,
+  },
+  open_to_children: {
+    wants_children: 8_000,
+    open_to_children: 10_000,
+    does_not_want_children: 6_000,
+    has_children_open_to_more: 8_000,
+    has_children_no_more: 6_000,
+    unsure: 7_000,
+  },
+  does_not_want_children: {
+    wants_children: 0,
+    open_to_children: 6_000,
+    does_not_want_children: 10_000,
+    has_children_open_to_more: 2_000,
+    has_children_no_more: 9_000,
+    unsure: 5_000,
+  },
+  has_children_open_to_more: {
+    wants_children: 9_000,
+    open_to_children: 8_000,
+    does_not_want_children: 2_000,
+    has_children_open_to_more: 10_000,
+    has_children_no_more: 4_000,
+    unsure: 6_000,
+  },
+  has_children_no_more: {
+    wants_children: 1_000,
+    open_to_children: 6_000,
+    does_not_want_children: 9_000,
+    has_children_open_to_more: 4_000,
+    has_children_no_more: 10_000,
+    unsure: 6_000,
+  },
+  unsure: {
+    wants_children: 4_000,
+    open_to_children: 7_000,
+    does_not_want_children: 5_000,
+    has_children_open_to_more: 6_000,
+    has_children_no_more: 6_000,
+    unsure: 6_000,
+  },
+};
+
+export const DEFAULT_NORMALIZATION_CONFIG: NormalizationConfig = deepFreeze({
+  version: "1.0.0",
+  questionnaireVersion: "synthetic-v1",
+  aliases: {
+    serious_relationship: "long_term",
+    longterm: "long_term",
+    open_to_serious: "open_to_long_term",
+    wants_kids: "wants_children",
+    open_to_kids: "open_to_children",
+    no_children: "does_not_want_children",
+    female: "woman",
+    male: "man",
+  },
+  catalog: {
+    relationshipIntents: [
+      "marriage",
+      "long_term",
+      "open_to_long_term",
+      "casual",
+      "unsure",
+    ],
+    familyPlans: [
+      "wants_children",
+      "open_to_children",
+      "does_not_want_children",
+      "has_children_open_to_more",
+      "has_children_no_more",
+      "unsure",
+    ],
+    values: [
+      "adventure",
+      "ambition",
+      "community",
+      "creativity",
+      "empathy",
+      "family",
+      "growth",
+      "honesty",
+      "independence",
+      "stability",
+    ],
+    qualities: [
+      "adventurous",
+      "ambitious",
+      "calm",
+      "curious",
+      "empathetic",
+      "funny",
+      "honest",
+      "independent",
+      "kind",
+      "reliable",
+    ],
+    interests: [
+      "cooking",
+      "culture",
+      "dancing",
+      "hiking",
+      "music",
+      "nature",
+      "photography",
+      "reading",
+      "sports",
+      "travel",
+    ],
+    lifestyleKeys: [
+      "activity",
+      "nightlife",
+      "social_frequency",
+      "travel_frequency",
+    ],
+    communicationKeys: [
+      "affection",
+      "contact_frequency",
+      "directness",
+    ],
+    facts: {
+      smoking: ["never", "socially", "regularly"],
+      has_children: [true, false],
+      has_pets: [true, false],
+    },
+  },
+});
+
+export const DEFAULT_MATCHING_CONFIG: MatchingConfig = deepFreeze({
+  configId: "phase1-default-v1",
+  algorithmVersion: "1.0.0",
+  lowCoverageThresholdBps: 7_000,
+  weights: {
+    relationshipIntent: 2_000,
+    values: 2_000,
+    familyPlan: 2_000,
+    desiredQualities: 1_500,
+    lifestyle: 1_000,
+    interests: 1_000,
+    communication: 500,
+    profession: 0,
+  },
+  relationshipIntentMatrix,
+  familyPlanMatrix,
+});
+

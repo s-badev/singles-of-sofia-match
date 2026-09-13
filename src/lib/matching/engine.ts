@@ -1,0 +1,453 @@
+import { evaluatePairConstraints, createPairId } from "./constraints";
+import { normalizeParticipants } from "./normalization";
+import { harmonicMean, scoreDirection } from "./scoring";
+import {
+  ALL_DIMENSIONS,
+  type CompatibilityMatrix,
+  type ExcludedPair,
+  type MatchingConfig,
+  type MatchingVersionStamp,
+  type NormalizationConfig,
+  type NormalizedParticipant,
+  type PairEvaluation,
+  type ParticipantRanking,
+  type PreEventMatchingInput,
+  type PreEventMatchingResult,
+  type RankedCandidate,
+  type Reason,
+} from "./types";
+import { isIntegerInRange, stableHash } from "./utils";
+
+export class MatchingInputError extends Error {
+  readonly code: string;
+  readonly details?: Readonly<Record<string, string | number | boolean>>;
+
+  constructor(
+    code: string,
+    message: string,
+    details?: Readonly<Record<string, string | number | boolean>>,
+  ) {
+    super(message);
+    this.name = "MatchingInputError";
+    this.code = code;
+    this.details = details;
+  }
+}
+
+function assertNonEmpty(value: string, code: string, label: string): void {
+  if (value.trim().length === 0) {
+    throw new MatchingInputError(code, `${label} must not be empty.`);
+  }
+}
+
+function assertValidEventDate(eventDate: string): void {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(eventDate)) {
+    throw new MatchingInputError(
+      "INVALID_EVENT_DATE",
+      "eventDate must use YYYY-MM-DD format.",
+    );
+  }
+
+  const [year, month, day] = eventDate.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    throw new MatchingInputError(
+      "INVALID_EVENT_DATE",
+      "eventDate must be a real calendar date.",
+    );
+  }
+}
+
+function validateMatrix(
+  matrixName: string,
+  matrix: CompatibilityMatrix,
+  allowedValues: readonly string[],
+): void {
+  for (const subjectValue of allowedValues) {
+    for (const candidateValue of allowedValues) {
+      const score = matrix[subjectValue]?.[candidateValue];
+      if (!isIntegerInRange(score, 0, 10_000)) {
+        throw new MatchingInputError(
+          "INVALID_COMPATIBILITY_MATRIX",
+          `${matrixName} is missing a valid ${subjectValue} → ${candidateValue} score.`,
+          { matrixName, subjectValue, candidateValue },
+        );
+      }
+    }
+  }
+}
+
+function validateConfiguration(
+  matchingConfig: MatchingConfig,
+  normalizationConfig: NormalizationConfig,
+): void {
+  assertNonEmpty(matchingConfig.configId, "INVALID_CONFIG_ID", "configId");
+  assertNonEmpty(
+    matchingConfig.algorithmVersion,
+    "INVALID_ALGORITHM_VERSION",
+    "algorithmVersion",
+  );
+  assertNonEmpty(
+    normalizationConfig.version,
+    "INVALID_NORMALIZATION_VERSION",
+    "normalization version",
+  );
+  assertNonEmpty(
+    normalizationConfig.questionnaireVersion,
+    "INVALID_QUESTIONNAIRE_VERSION",
+    "questionnaireVersion",
+  );
+
+  const totalWeight = ALL_DIMENSIONS.reduce((total, dimension) => {
+    const weight = matchingConfig.weights[dimension];
+    if (!isIntegerInRange(weight, 0, 10_000)) {
+      throw new MatchingInputError(
+        "INVALID_DIMENSION_WEIGHT",
+        `${dimension} weight must be an integer from 0 through 10,000.`,
+        { dimension, weight },
+      );
+    }
+    return total + weight;
+  }, 0);
+
+  if (totalWeight !== 10_000) {
+    throw new MatchingInputError(
+      "INVALID_WEIGHT_TOTAL",
+      "Dimension weights must total exactly 10,000 basis points.",
+      { totalWeight },
+    );
+  }
+
+  if (matchingConfig.weights.profession !== 0) {
+    throw new MatchingInputError(
+      "PROFESSION_WEIGHT_MUST_BE_ZERO",
+      "Profession must have zero weight in Phase 1.",
+    );
+  }
+
+  if (!isIntegerInRange(matchingConfig.lowCoverageThresholdBps, 0, 10_000)) {
+    throw new MatchingInputError(
+      "INVALID_LOW_COVERAGE_THRESHOLD",
+      "lowCoverageThresholdBps must be an integer from 0 through 10,000.",
+    );
+  }
+
+  if (
+    normalizationConfig.catalog.lifestyleKeys.length === 0 ||
+    normalizationConfig.catalog.communicationKeys.length === 0
+  ) {
+    throw new MatchingInputError(
+      "EMPTY_SCALE_CATALOG",
+      "Lifestyle and communication catalogs must each define at least one key.",
+    );
+  }
+
+  validateMatrix(
+    "relationshipIntentMatrix",
+    matchingConfig.relationshipIntentMatrix,
+    normalizationConfig.catalog.relationshipIntents,
+  );
+  validateMatrix(
+    "familyPlanMatrix",
+    matchingConfig.familyPlanMatrix,
+    normalizationConfig.catalog.familyPlans,
+  );
+}
+
+function validateRun(input: PreEventMatchingInput): number {
+  assertNonEmpty(input.runId, "INVALID_RUN_ID", "runId");
+  assertNonEmpty(input.eventId, "INVALID_EVENT_ID", "eventId");
+  assertValidEventDate(input.eventDate);
+  validateConfiguration(input.matchingConfig, input.normalizationConfig);
+
+  const topN = input.topN ?? 5;
+  if (!isIntegerInRange(topN, 1, 20)) {
+    throw new MatchingInputError(
+      "INVALID_TOP_N",
+      "topN must be an integer from 1 through 20.",
+      { topN },
+    );
+  }
+
+  const ids = input.participants.map((participant) => participant.participantId.trim());
+  if (ids.some((id) => id.length === 0)) {
+    throw new MatchingInputError(
+      "INVALID_PARTICIPANT_ID",
+      "Every participant must have a non-empty ID.",
+    );
+  }
+  if (new Set(ids).size !== ids.length) {
+    throw new MatchingInputError(
+      "DUPLICATE_PARTICIPANT_ID",
+      "Participant IDs must be unique after trimming.",
+    );
+  }
+
+  const eventIds = new Set(
+    input.participants.map((participant) => participant.eventId.trim()),
+  );
+  if (eventIds.size > 1 || (eventIds.size === 1 && !eventIds.has(input.eventId.trim()))) {
+    throw new MatchingInputError(
+      "MULTIPLE_EVENT_IDS",
+      "Every participant must belong to the requested event.",
+    );
+  }
+
+  return topN;
+}
+
+function exclusionReasons(
+  constraints: ReturnType<typeof evaluatePairConstraints>,
+): Reason[] {
+  return constraints
+    .filter((constraint) => !constraint.passed)
+    .map((constraint) => ({
+      code: constraint.code,
+      direction: constraint.direction,
+      details: constraint.evidence,
+    }));
+}
+
+function pairWarnings(
+  aToBCoverageBps: number,
+  bToACoverageBps: number,
+  thresholdBps: number,
+  aToBScoreAvailable: boolean,
+  bToAScoreAvailable: boolean,
+): Reason[] {
+  const warnings: Reason[] = [];
+  if (aToBCoverageBps < thresholdBps) {
+    warnings.push({
+      code: "LOW_COVERAGE",
+      direction: "A_TO_B",
+      details: { coverageBps: aToBCoverageBps, thresholdBps },
+    });
+  }
+  if (bToACoverageBps < thresholdBps) {
+    warnings.push({
+      code: "LOW_COVERAGE",
+      direction: "B_TO_A",
+      details: { coverageBps: bToACoverageBps, thresholdBps },
+    });
+  }
+  if (!aToBScoreAvailable) {
+    warnings.push({ code: "NO_SCORABLE_DIMENSIONS", direction: "A_TO_B" });
+  }
+  if (!bToAScoreAvailable) {
+    warnings.push({ code: "NO_SCORABLE_DIMENSIONS", direction: "B_TO_A" });
+  }
+  return warnings;
+}
+
+function makeVersionStamp(
+  input: PreEventMatchingInput,
+  normalizedParticipants: readonly NormalizedParticipant[],
+): MatchingVersionStamp {
+  const configHash = stableHash({
+    matchingConfig: input.matchingConfig,
+    normalizationConfig: input.normalizationConfig,
+  });
+  const inputHash = stableHash({
+    eventDate: input.eventDate,
+    eventId: input.eventId.trim(),
+    participants: normalizedParticipants,
+  });
+
+  return {
+    algorithmVersion: input.matchingConfig.algorithmVersion,
+    normalizationVersion: input.normalizationConfig.version,
+    questionnaireVersion: input.normalizationConfig.questionnaireVersion,
+    configId: input.matchingConfig.configId,
+    configHash,
+    inputHash,
+  };
+}
+
+function toRankedCandidate(
+  pair: PairEvaluation,
+  subjectParticipantId: string,
+): RankedCandidate | null {
+  if (
+    pair.scoringStatus !== "SCORED" ||
+    pair.mutualScoreBps === null ||
+    pair.aToB.scoreBps === null ||
+    pair.bToA.scoreBps === null
+  ) {
+    return null;
+  }
+
+  const subjectIsA = pair.participantAId === subjectParticipantId;
+  return {
+    rank: 0,
+    pairId: pair.pairId,
+    candidateParticipantId: subjectIsA
+      ? pair.participantBId
+      : pair.participantAId,
+    mutualScoreBps: pair.mutualScoreBps,
+    subjectToCandidateScoreBps: subjectIsA
+      ? pair.aToB.scoreBps
+      : pair.bToA.scoreBps,
+    candidateToSubjectScoreBps: subjectIsA
+      ? pair.bToA.scoreBps
+      : pair.aToB.scoreBps,
+    subjectCoverageBps: subjectIsA
+      ? pair.aToB.coverageBps
+      : pair.bToA.coverageBps,
+    candidateCoverageBps: subjectIsA
+      ? pair.bToA.coverageBps
+      : pair.aToB.coverageBps,
+    warnings: pair.warnings,
+  };
+}
+
+function buildRankings(
+  participants: readonly NormalizedParticipant[],
+  eligiblePairs: readonly PairEvaluation[],
+  topN: number,
+): Readonly<Record<string, ParticipantRanking>> {
+  const rankings: Record<string, ParticipantRanking> = {};
+
+  for (const participant of participants) {
+    const candidates = eligiblePairs
+      .filter(
+        (pair) =>
+          pair.participantAId === participant.participantId ||
+          pair.participantBId === participant.participantId,
+      )
+      .map((pair) => toRankedCandidate(pair, participant.participantId))
+      .filter((candidate): candidate is RankedCandidate => candidate !== null)
+      .sort(
+        (left, right) =>
+          right.mutualScoreBps - left.mutualScoreBps ||
+          right.subjectToCandidateScoreBps - left.subjectToCandidateScoreBps ||
+          Math.min(right.subjectCoverageBps, right.candidateCoverageBps) -
+            Math.min(left.subjectCoverageBps, left.candidateCoverageBps) ||
+          left.candidateParticipantId.localeCompare(right.candidateParticipantId),
+      );
+
+    rankings[participant.participantId] = {
+      participantId: participant.participantId,
+      requestedTopN: topN,
+      totalEligibleCandidates: candidates.length,
+      candidates: candidates.slice(0, topN).map((candidate, index) => ({
+        ...candidate,
+        rank: index + 1,
+      })),
+    };
+  }
+
+  return Object.fromEntries(
+    Object.entries(rankings).sort(([left], [right]) => left.localeCompare(right)),
+  );
+}
+
+export function runPreEventMatching(
+  input: PreEventMatchingInput,
+): PreEventMatchingResult {
+  const topN = validateRun(input);
+  const normalized = normalizeParticipants(
+    input.participants,
+    input.normalizationConfig,
+  );
+  const versions = makeVersionStamp(input, normalized.participants);
+  const women = normalized.participants
+    .filter((participant) => participant.gender === "woman")
+    .sort((left, right) => left.participantId.localeCompare(right.participantId));
+  const men = normalized.participants
+    .filter((participant) => participant.gender === "man")
+    .sort((left, right) => left.participantId.localeCompare(right.participantId));
+
+  const eligiblePairs: PairEvaluation[] = [];
+  const excludedPairs: ExcludedPair[] = [];
+
+  for (const participantA of women) {
+    for (const participantB of men) {
+      const pairId = createPairId(
+        participantA.participantId,
+        participantB.participantId,
+      );
+      const constraints = evaluatePairConstraints(participantA, participantB);
+      const reasons = exclusionReasons(constraints);
+
+      if (reasons.length > 0) {
+        excludedPairs.push({
+          pairId,
+          participantAId: participantA.participantId,
+          participantBId: participantB.participantId,
+          scoringStatus: "NOT_SCORED_CONSTRAINT_FAILURE",
+          constraints,
+          exclusionReasons: reasons,
+          aToBScoreBps: null,
+          bToAScoreBps: null,
+          mutualScoreBps: null,
+          versions,
+        });
+        continue;
+      }
+
+      const aToB = scoreDirection(
+        participantA,
+        participantB,
+        input.matchingConfig,
+        input.normalizationConfig,
+      );
+      const bToA = scoreDirection(
+        participantB,
+        participantA,
+        input.matchingConfig,
+        input.normalizationConfig,
+      );
+      const mutualScoreBps = harmonicMean(aToB.scoreBps, bToA.scoreBps);
+      const warnings = pairWarnings(
+        aToB.coverageBps,
+        bToA.coverageBps,
+        input.matchingConfig.lowCoverageThresholdBps,
+        aToB.scoreBps !== null,
+        bToA.scoreBps !== null,
+      );
+
+      eligiblePairs.push({
+        pairId,
+        participantAId: participantA.participantId,
+        participantBId: participantB.participantId,
+        scoringStatus: mutualScoreBps === null
+          ? "NOT_SCORED_INSUFFICIENT_DATA"
+          : "SCORED",
+        constraints,
+        aToB,
+        bToA,
+        mutualScoreBps,
+        warnings,
+        versions,
+      });
+    }
+  }
+
+  eligiblePairs.sort((left, right) => left.pairId.localeCompare(right.pairId));
+  excludedPairs.sort((left, right) => left.pairId.localeCompare(right.pairId));
+  const rankings = buildRankings(normalized.participants, eligiblePairs, topN);
+
+  return {
+    eligiblePairs,
+    excludedPairs,
+    rankings,
+    participantDiagnostics: normalized.diagnostics,
+    metadata: {
+      runId: input.runId.trim(),
+      eventId: input.eventId.trim(),
+      eventDate: input.eventDate,
+      ...versions,
+      hashAlgorithm: "fnv1a32",
+      topN,
+      participantCount: normalized.participants.length,
+      structuralPairCount: women.length * men.length,
+      eligiblePairCount: eligiblePairs.length,
+      excludedPairCount: excludedPairs.length,
+    },
+  };
+}
+
