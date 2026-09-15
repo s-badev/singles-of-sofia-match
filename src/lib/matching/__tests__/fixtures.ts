@@ -77,13 +77,12 @@ export function makeParticipant(
     participantId,
     eventId: overrides.eventId ?? "event-1",
     questionnaireVersion:
-      overrides.questionnaireVersion ?? "synthetic-v1",
+      overrides.questionnaireVersion ?? "synthetic-v2",
     gender,
     age: overrides.age ?? 30,
     status: overrides.status ?? "eligible",
     acceptedGenders:
       overrides.acceptedGenders ?? [gender === "woman" ? "man" : "woman"],
-    preferredAgeRange: overrides.preferredAgeRange ?? { min: 18, max: 100 },
     dealBreakers: overrides.dealBreakers ?? [],
     facts: overrides.facts ?? {
       smoking: "never",
@@ -299,4 +298,3 @@ export function buildScaleFixture(): RawParticipantInput[] {
 
   return participants;
 }
-
