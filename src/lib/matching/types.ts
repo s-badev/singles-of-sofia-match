@@ -26,6 +26,12 @@ export type Importance = 1 | 2 | 3;
 export type ScoreBps = number;
 export type WeightBps = number;
 export type FactValue = string | number | boolean | readonly string[];
+export type FactKind = "scalar" | "array" | "number";
+
+export interface FactDefinition {
+  readonly kind: FactKind;
+  readonly allowedValues: readonly (string | number | boolean)[];
+}
 
 export interface RawValueAnswer<T> {
   readonly state?: AnswerState;
@@ -202,7 +208,7 @@ export interface CanonicalCatalog {
   readonly interests: readonly string[];
   readonly lifestyleKeys: readonly string[];
   readonly communicationKeys: readonly string[];
-  readonly facts: Readonly<Record<string, readonly FactValue[]>>;
+  readonly facts: Readonly<Record<string, FactDefinition>>;
 }
 
 export interface NormalizationConfig {

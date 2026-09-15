@@ -5,10 +5,10 @@ import type {
   FactValue,
   NormalizedParticipant,
 } from "./types";
-import { stableStringify } from "./utils";
+import { compareCanonicalStrings, stableStringify } from "./utils";
 
 export function createPairId(leftId: string, rightId: string): string {
-  return [leftId, rightId].sort((left, right) => left.localeCompare(right)).join("::");
+  return JSON.stringify([leftId, rightId].sort(compareCanonicalStrings));
 }
 
 function valuesEqual(left: FactValue, right: FactValue): boolean {

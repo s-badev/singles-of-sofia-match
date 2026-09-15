@@ -13,7 +13,7 @@ import type {
   NormalizedWeightedTagsAnswer,
   ScoreBps,
 } from "./types";
-import { clampScore, roundHalfUp } from "./utils";
+import { clampScore, compareCanonicalStrings, roundHalfUp } from "./utils";
 
 interface DimensionResult {
   readonly dimension: DimensionKey;
@@ -50,17 +50,6 @@ function scoreCategorical(
     };
   }
 
-  if (subject.preference.state === "no_preference") {
-    return {
-      dimension,
-      applicable: true,
-      scoreBps: 10_000,
-      coverageBps: 10_000,
-      reasonCodes: [`${prefix}_NO_PREFERENCE`],
-      evidence: [],
-    };
-  }
-
   if (candidate.self.state === "not_applicable") {
     return {
       dimension,
@@ -68,6 +57,17 @@ function scoreCategorical(
       scoreBps: null,
       coverageBps: 0,
       reasonCodes: [`${prefix}_NOT_APPLICABLE`],
+      evidence: [],
+    };
+  }
+
+  if (subject.preference.state === "no_preference") {
+    return {
+      dimension,
+      applicable: true,
+      scoreBps: 10_000,
+      coverageBps: 10_000,
+      reasonCodes: [`${prefix}_NO_PREFERENCE`],
       evidence: [],
     };
   }
@@ -354,9 +354,6 @@ function scoreScaleDimension(
     if (subjectAnswer.preference.state === "answered") {
       minimum = subjectAnswer.preference.min;
       maximum = subjectAnswer.preference.max;
-    } else if (subjectAnswer.self.state === "answered") {
-      minimum = subjectAnswer.self.value;
-      maximum = subjectAnswer.self.value;
     } else {
       reasonCodes.push("ANSWER_MISSING", `${prefix}_SUBJECT_MISSING`);
       continue;
@@ -443,7 +440,7 @@ function distributeContributions(
     .sort(
       (left, right) =>
         right.remainder - left.remainder ||
-        left.dimension.localeCompare(right.dimension),
+        compareCanonicalStrings(left.dimension, right.dimension),
     );
 
   const contributions = Object.fromEntries(
@@ -608,4 +605,3 @@ export function harmonicMean(
     (2 * leftScoreBps * rightScoreBps) / (leftScoreBps + rightScoreBps),
   );
 }
-

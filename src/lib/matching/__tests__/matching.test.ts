@@ -1,15 +1,18 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   DEFAULT_MATCHING_CONFIG,
   DEFAULT_NORMALIZATION_CONFIG,
 } from "../config";
 import { MatchingInputError, runPreEventMatching } from "../engine";
+import { createPairId } from "../constraints";
 import { harmonicMean } from "../scoring";
 import type {
   DimensionKey,
+  NormalizationConfig,
   PairEvaluation,
   PreEventMatchingInput,
+  RawDealBreakerRule,
   RawParticipantInput,
   RawQuestionnaireAnswers,
 } from "../types";
@@ -115,6 +118,46 @@ function allMissingAnswers(): RawQuestionnaireAnswers {
     profession: { state: "missing" },
   };
 }
+
+const NORMALIZATION_CONFIG_WITH_TYPED_FACTS: NormalizationConfig = {
+  ...DEFAULT_NORMALIZATION_CONFIG,
+  catalog: {
+    ...DEFAULT_NORMALIZATION_CONFIG.catalog,
+    facts: {
+      ...DEFAULT_NORMALIZATION_CONFIG.catalog.facts,
+      activities: {
+        kind: "array",
+        allowedValues: ["hiking", "music"],
+      },
+      energy: {
+        kind: "number",
+        allowedValues: [1, 2, 3, 4, 5],
+      },
+    },
+  },
+};
+
+const INVALID_DEAL_BREAKER_CASES: readonly {
+  readonly name: string;
+  readonly rule: RawDealBreakerRule;
+  readonly diagnosticCode: string;
+}[] = [
+  {
+    name: "an array operator on a scalar fact",
+    rule: { factKey: "smoking", operator: "includes", value: "never" },
+    diagnosticCode: "INVALID_DEAL_BREAKER_OPERATOR",
+  },
+  {
+    name: "a scalar operator on an array fact",
+    rule: { factKey: "activities", operator: "equals", value: "hiking" },
+    diagnosticCode: "INVALID_DEAL_BREAKER_OPERATOR",
+  },
+  {
+    name: "a nonnumeric threshold on a numeric fact",
+    rule: { factKey: "energy", operator: "greater_than", value: "3" },
+    diagnosticCode: "INVALID_DEAL_BREAKER_VALUE",
+  },
+];
 
 describe("run validation", () => {
   it("rejects invalid dates, top N values, duplicate IDs, and mixed events", () => {
@@ -289,6 +332,78 @@ describe("normalization and constraints", () => {
       ),
     ).toBe(true);
   });
+
+  it("evaluates valid array and numeric deal breakers in both directions", () => {
+    const sharedFacts = {
+      smoking: "never",
+      has_children: false,
+      has_pets: false,
+      activities: ["hiking"],
+      energy: 4,
+    } as const;
+    const woman = makeParticipant("W1", "woman", {
+      facts: sharedFacts,
+      dealBreakers: [
+        { factKey: "activities", operator: "includes", value: "hiking" },
+      ],
+    });
+    const man = makeParticipant("M1", "man", {
+      facts: sharedFacts,
+      dealBreakers: [
+        { factKey: "energy", operator: "greater_than", value: 3 },
+      ],
+    });
+    const result = runPreEventMatching(
+      makeInput([woman, man], {
+        normalizationConfig: NORMALIZATION_CONFIG_WITH_TYPED_FACTS,
+      }),
+    );
+
+    expect(result.eligiblePairs).toHaveLength(0);
+    expect(
+      result.excludedPairs[0].exclusionReasons
+        .filter(({ code }) => code === "EXPLICIT_DEAL_BREAKER")
+        .map(({ direction }) => direction),
+    ).toEqual(["A_TO_B", "B_TO_A"]);
+  });
+
+  it.each(INVALID_DEAL_BREAKER_CASES)(
+    "rejects $name during participant validation",
+    ({ rule, diagnosticCode }) => {
+      const woman = makeParticipant("W1", "woman", {
+        facts: {
+          smoking: "never",
+          has_children: false,
+          has_pets: false,
+          activities: ["hiking"],
+          energy: 4,
+        },
+        dealBreakers: [rule],
+      });
+      const result = runPreEventMatching(
+        makeInput([woman, makeParticipant("M1", "man")], {
+          normalizationConfig: NORMALIZATION_CONFIG_WITH_TYPED_FACTS,
+        }),
+      );
+
+      expect(result.eligiblePairs).toHaveLength(0);
+      expect(result.excludedPairs[0].exclusionReasons).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            code: "PARTICIPANT_INPUT_INVALID",
+            direction: "A_TO_B",
+          }),
+        ]),
+      );
+      expect(result.participantDiagnostics).toContainEqual(
+        expect.objectContaining({
+          participantId: "W1",
+          severity: "error",
+          code: diagnosticCode,
+        }),
+      );
+    },
+  );
 });
 
 describe("directional scoring and explanations", () => {
@@ -363,6 +478,92 @@ describe("directional scoring and explanations", () => {
     expect(lifestyle.inputCoverageBps).toBe(2_500);
     expect(pair.aToB.coverageBps).toBe(9_250);
   });
+
+  it.each([
+    { dimension: "lifestyle" as const, key: "activity" },
+    { dimension: "communication" as const, key: "affection" },
+  ])(
+    "does not infer a $dimension preference from the subject self-rating",
+    ({ dimension, key }) => {
+      const woman = makeParticipant("W1", "woman", {
+        answers: {
+          [dimension]: {
+            [key]: {
+              self: { state: "answered", value: 3 },
+              preference: { state: "missing" },
+            },
+          },
+        },
+      });
+      const pair = getOnlyPair([woman, makeParticipant("M1", "man")]);
+      const breakdown = getDimension(pair, "aToB", dimension);
+
+      expect(breakdown.scoreBps).toBeNull();
+      expect(breakdown.inputCoverageBps).toBe(0);
+      expect(breakdown.reasonCodes).toContain("ANSWER_MISSING");
+    },
+  );
+
+  it("lets candidate not-applicable override categorical no-preference", () => {
+    const woman = makeParticipant("W1", "woman", {
+      answers: {
+        relationshipIntent: {
+          self: { state: "answered", value: "long_term" },
+          preference: { state: "no_preference" },
+        },
+        familyPlan: {
+          self: { state: "answered", value: "wants_children" },
+          preference: { state: "no_preference" },
+        },
+      },
+    });
+    const man = makeParticipant("M1", "man", {
+      answers: {
+        relationshipIntent: {
+          self: { state: "not_applicable" },
+          preference: { state: "missing" },
+        },
+        familyPlan: {
+          self: { state: "not_applicable" },
+          preference: { state: "missing" },
+        },
+      },
+    });
+    const pair = getOnlyPair([woman, man]);
+
+    for (const dimension of ["relationshipIntent", "familyPlan"] as const) {
+      const breakdown = getDimension(pair, "aToB", dimension);
+      expect(breakdown.applicable).toBe(false);
+      expect(breakdown.scoreBps).toBeNull();
+      expect(breakdown.inputCoverageBps).toBe(0);
+    }
+  });
+
+  it.each(["values", "interests", "desiredQualities"] as const)(
+    "normalizes an empty answered $0 priority list to missing",
+    (dimension) => {
+      const answers: Partial<RawQuestionnaireAnswers> = {
+        [dimension]: { state: "answered", items: [] },
+      };
+      const result = runPreEventMatching(
+        makeInput([
+          makeParticipant("W1", "woman", { answers }),
+          makeParticipant("M1", "man"),
+        ]),
+      );
+      const breakdown = getDimension(result.eligiblePairs[0], "aToB", dimension);
+
+      expect(breakdown.scoreBps).toBeNull();
+      expect(breakdown.inputCoverageBps).toBe(0);
+      expect(result.participantDiagnostics).toContainEqual(
+        expect.objectContaining({
+          participantId: "W1",
+          severity: "warning",
+          code: "EMPTY_ANSWERED_PRIORITY_LIST_NORMALIZED_TO_MISSING",
+        }),
+      );
+    },
+  );
 
   it("distinguishes no preference, not applicable, and missing answers", () => {
     const woman = makeParticipant("W1", "woman", {
@@ -461,8 +662,9 @@ describe("ranking and scale behavior", () => {
     expect(result.eligiblePairs).toHaveLength(11);
     expect(result.excludedPairs).toHaveLength(5);
     expect(
-      result.excludedPairs.find(({ pairId }) => pairId === "M4::W1")
-        ?.exclusionReasons,
+      result.excludedPairs.find(
+        ({ pairId }) => pairId === createPairId("M4", "W1"),
+      )?.exclusionReasons,
     ).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ code: "EXPLICIT_DEAL_BREAKER" }),
@@ -530,6 +732,67 @@ describe("ranking and scale behavior", () => {
 
     expect(result.rankings.W1.candidates.map(({ candidateParticipantId }) =>
       candidateParticipantId)).toEqual(["M-01", "M-02"]);
+  });
+
+  it("uses collision-free canonical pair IDs for delimiter-containing IDs", () => {
+    const firstId = createPairId("A::B", "C");
+    const secondId = createPairId("A", "B::C");
+    const result = runPreEventMatching(
+      makeInput([
+        makeParticipant("A::B", "woman"),
+        makeParticipant("A", "woman"),
+        makeParticipant("C", "man"),
+        makeParticipant("B::C", "man"),
+      ]),
+    );
+    const pairIds = result.eligiblePairs.map(({ pairId }) => pairId);
+
+    expect(firstId).not.toBe(secondId);
+    expect(new Set(pairIds).size).toBe(4);
+    expect(JSON.parse(firstId)).toEqual(["A::B", "C"]);
+    expect(JSON.parse(secondId)).toEqual(["A", "B::C"]);
+  });
+
+  it("orders punctuation, accented Latin, and Cyrillic IDs without locale APIs", () => {
+    const participants = [
+      makeParticipant("W-Я", "woman"),
+      makeParticipant("M-Я", "man"),
+      makeParticipant("W-é", "woman"),
+      makeParticipant("M-é", "man"),
+      makeParticipant("W-!", "woman"),
+      makeParticipant("M-!", "man"),
+    ];
+    const localeCompare = vi
+      .spyOn(String.prototype, "localeCompare")
+      .mockImplementation(() => {
+        throw new Error("localeCompare must not be used by the matching engine");
+      });
+
+    let first: ReturnType<typeof runPreEventMatching>;
+    let reordered: ReturnType<typeof runPreEventMatching>;
+    try {
+      first = runPreEventMatching(makeInput(participants, { topN: 3 }));
+      reordered = runPreEventMatching(
+        makeInput([...participants].reverse(), { topN: 3 }),
+      );
+    } finally {
+      localeCompare.mockRestore();
+    }
+
+    expect(JSON.stringify(first)).toBe(JSON.stringify(reordered));
+    expect(Object.keys(first.rankings)).toEqual([
+      "M-!",
+      "M-é",
+      "M-Я",
+      "W-!",
+      "W-é",
+      "W-Я",
+    ]);
+    expect(
+      first.rankings["W-!"].candidates.map(
+        ({ candidateParticipantId }) => candidateParticipantId,
+      ),
+    ).toEqual(["M-!", "M-é", "M-Я"]);
   });
 
   it("evaluates 50 women against 50 men as 2,500 unique pairs", () => {

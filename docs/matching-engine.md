@@ -50,7 +50,11 @@ The initial weights are 20% relationship intention, 20% values, 20% family plans
 
 Missing soft answers lower coverage but do not automatically exclude a pair. Missing hard-constraint data excludes the pair. A constraint-eligible pair with no scoreable dimensions is returned for inspection but omitted from rankings.
 
-Ranking order is mutual score, subject-to-candidate score, minimum directional coverage, then candidate ID. All arithmetic, contribution allocation, pair IDs, output arrays, and hashes are deterministic.
+For lifestyle and communication, a missing desired range has zero coverage and is never inferred from the participant's self-rating. Candidate `not_applicable` categorical answers are removed from scoring even when the subject selected `no_preference`. An `answered` values, interests, or desired-qualities response with an empty item list is deterministically normalized to `missing` and emits `EMPTY_ANSWERED_PRIORITY_LIST_NORMALIZED_TO_MISSING`; it is never treated as no preference.
+
+Deal-breaker facts declare a `scalar`, `array`, or `number` kind. Scalar facts accept `equals` and `not_equals`, array facts accept `includes` and `not_includes`, and numeric facts additionally accept `greater_than` and `less_than`. Incompatible participant rules are normalization errors and their affected generated pairs are excluded rather than evaluated as clear.
+
+Ranking order is mutual score, subject-to-candidate score, minimum directional coverage, then candidate ID. Pair IDs are canonical JSON arrays of the two code-unit-sorted participant IDs, which makes them reversible and collision-free even when IDs contain delimiters. All engine-critical string ordering uses ECMAScript code-unit order rather than host-locale collation, so arithmetic, contribution allocation, pair IDs, output arrays, and hashes are deterministic across locales.
 
 ## Synthetic data and verification
 
@@ -87,4 +91,3 @@ The following decisions are preserved for later phases and have no Phase 1 runti
 - Google Sheets, Supabase, authentication, dashboard UI, AI/embeddings, email, and notifications remain out of scope
 
 Before a production questionnaire adapter is designed, the business must provide an anonymized field schema, canonical option mappings, compatibility matrices, and the supported deal-breaker list.
-

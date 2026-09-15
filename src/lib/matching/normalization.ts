@@ -1,6 +1,8 @@
 import type {
   AnswerState,
+  DealBreakerOperator,
   DealBreakerRule,
+  FactDefinition,
   FactValue,
   Gender,
   Importance,
@@ -28,6 +30,7 @@ import type {
 } from "./types";
 import {
   canonicalizeToken,
+  compareCanonicalStrings,
   isIntegerInRange,
   uniqueSorted,
 } from "./utils";
@@ -205,7 +208,7 @@ function normalizeCategoricalPreference(
     state: "answered",
     utilities: Object.fromEntries(
       Object.entries(utilities).sort(([left], [right]) =>
-        left.localeCompare(right),
+        compareCanonicalStrings(left, right),
       ),
     ),
   };
@@ -254,6 +257,15 @@ function normalizeWeightedTags(
     return { state, items: [] };
   }
 
+  if (!raw?.items?.length) {
+    addDiagnostic(
+      "warning",
+      "EMPTY_ANSWERED_PRIORITY_LIST_NORMALIZED_TO_MISSING",
+      `${path}.items`,
+    );
+    return { state: "missing", items: [] };
+  }
+
   const items = new Map<string, Importance>();
   for (const [index, item] of (raw?.items ?? []).entries()) {
     const value = resolveToken(
@@ -285,9 +297,9 @@ function normalizeWeightedTags(
   }
 
   return {
-    state,
+    state: items.size === 0 ? "missing" : state,
     items: [...items.entries()]
-      .sort(([left], [right]) => left.localeCompare(right))
+      .sort(([left], [right]) => compareCanonicalStrings(left, right))
       .map(([value, importance]) => ({ value, importance })),
   };
 }
@@ -445,41 +457,124 @@ function normalizeScaleAnswers(
   }
 
   return Object.fromEntries(
-    Object.entries(result).sort(([left], [right]) => left.localeCompare(right)),
+    Object.entries(result).sort(([left], [right]) =>
+      compareCanonicalStrings(left, right),
+    ),
   );
 }
 
-function normalizeFactValue(
-  rawValue: FactValue,
-  allowedValues: readonly FactValue[],
+function normalizeAllowedFactValue(
+  rawValue: string | number | boolean,
+  definition: FactDefinition,
   config: NormalizationConfig,
   addDiagnostic: AddDiagnostic,
   path: string,
-): FactValue | null {
-  let value: FactValue = rawValue;
+  diagnosticCode: "UNKNOWN_FACT_VALUE" | "INVALID_DEAL_BREAKER_VALUE",
+): string | number | boolean | null {
+  let value = rawValue;
 
   if (typeof rawValue === "string") {
     const base = canonicalizeToken(rawValue);
     value = config.aliases[base] ?? base;
-  } else if (Array.isArray(rawValue)) {
-    value = uniqueSorted(
-      rawValue.map((item) => {
-        const base = canonicalizeToken(item);
-        return config.aliases[base] ?? base;
-      }),
-    );
   }
 
-  const allowed = Array.isArray(value)
-    ? value.every((item) => allowedValues.includes(item))
-    : allowedValues.includes(value);
-
-  if (!allowed) {
-    addDiagnostic("error", "UNKNOWN_FACT_VALUE", path);
+  if (!definition.allowedValues.includes(value)) {
+    addDiagnostic("error", diagnosticCode, path);
     return null;
   }
 
   return value;
+}
+
+function normalizeParticipantFactValue(
+  rawValue: FactValue,
+  definition: FactDefinition,
+  config: NormalizationConfig,
+  addDiagnostic: AddDiagnostic,
+  path: string,
+): FactValue | null {
+  if (definition.kind === "array") {
+    if (!Array.isArray(rawValue)) {
+      addDiagnostic("error", "INVALID_FACT_VALUE_TYPE", path);
+      return null;
+    }
+
+    const values = rawValue.map((item) =>
+      normalizeAllowedFactValue(
+        item,
+        definition,
+        config,
+        addDiagnostic,
+        path,
+        "UNKNOWN_FACT_VALUE",
+      ),
+    );
+    return values.some((value) => value === null)
+      ? null
+      : uniqueSorted(values as string[]);
+  }
+
+  if (
+    Array.isArray(rawValue) ||
+    (definition.kind === "number" && typeof rawValue !== "number") ||
+    (definition.kind === "scalar" && typeof rawValue === "number")
+  ) {
+    addDiagnostic("error", "INVALID_FACT_VALUE_TYPE", path);
+    return null;
+  }
+
+  return normalizeAllowedFactValue(
+    rawValue as string | number | boolean,
+    definition,
+    config,
+    addDiagnostic,
+    path,
+    "UNKNOWN_FACT_VALUE",
+  );
+}
+
+const DEAL_BREAKER_OPERATORS_BY_FACT_KIND: Readonly<
+  Record<FactDefinition["kind"], ReadonlySet<DealBreakerOperator>>
+> = {
+  scalar: new Set(["equals", "not_equals"]),
+  array: new Set(["includes", "not_includes"]),
+  number: new Set(["equals", "not_equals", "greater_than", "less_than"]),
+};
+
+function normalizeDealBreakerValue(
+  operator: DealBreakerOperator,
+  rawValue: FactValue,
+  definition: FactDefinition,
+  config: NormalizationConfig,
+  addDiagnostic: AddDiagnostic,
+  path: string,
+): FactValue | null {
+  if (!DEAL_BREAKER_OPERATORS_BY_FACT_KIND[definition.kind].has(operator)) {
+    addDiagnostic("error", "INVALID_DEAL_BREAKER_OPERATOR", `${path}.operator`, {
+      factKind: definition.kind,
+      operator,
+    });
+    return null;
+  }
+
+  if (
+    Array.isArray(rawValue) ||
+    (definition.kind === "array" && typeof rawValue !== "string") ||
+    (definition.kind === "number" && typeof rawValue !== "number") ||
+    (definition.kind === "scalar" && typeof rawValue === "number")
+  ) {
+    addDiagnostic("error", "INVALID_DEAL_BREAKER_VALUE", `${path}.value`);
+    return null;
+  }
+
+  return normalizeAllowedFactValue(
+    rawValue as string | number | boolean,
+    definition,
+    config,
+    addDiagnostic,
+    `${path}.value`,
+    "INVALID_DEAL_BREAKER_VALUE",
+  );
 }
 
 function normalizeParticipant(
@@ -559,7 +654,7 @@ function normalizeParticipant(
       continue;
     }
 
-    const value = normalizeFactValue(
+    const value = normalizeParticipantFactValue(
       rawValue,
       config.catalog.facts[key],
       config,
@@ -589,24 +684,13 @@ function normalizeParticipant(
       continue;
     }
 
-    if (
-      (rule.operator === "greater_than" || rule.operator === "less_than") &&
-      typeof rule.value !== "number"
-    ) {
-      addDiagnostic(
-        "error",
-        "INVALID_DEAL_BREAKER_VALUE",
-        `dealBreakers[${index}].value`,
-      );
-      continue;
-    }
-
-    const value = normalizeFactValue(
+    const value = normalizeDealBreakerValue(
+      rule.operator,
       rule.value,
       config.catalog.facts[key],
       config,
       addDiagnostic,
-      `dealBreakers[${index}].value`,
+      `dealBreakers[${index}]`,
     );
     if (value !== null) {
       dealBreakers.push({ factKey: key, operator: rule.operator, value });
@@ -628,7 +712,9 @@ function normalizeParticipant(
     },
     dealBreakers,
     facts: Object.fromEntries(
-      Object.entries(facts).sort(([left], [right]) => left.localeCompare(right)),
+      Object.entries(facts).sort(([left], [right]) =>
+        compareCanonicalStrings(left, right),
+      ),
     ),
     answers: {
       relationshipIntent: normalizeCategoricalAnswer(
@@ -736,15 +822,16 @@ export function normalizeParticipants(
   return {
     participants: normalized
       .map(({ participant }) => participant)
-      .sort((left, right) => left.participantId.localeCompare(right.participantId)),
+      .sort((left, right) =>
+        compareCanonicalStrings(left.participantId, right.participantId),
+      ),
     diagnostics: normalized
       .flatMap(({ diagnostics }) => diagnostics)
       .sort(
         (left, right) =>
-          left.participantId.localeCompare(right.participantId) ||
-          left.path.localeCompare(right.path) ||
-          left.code.localeCompare(right.code),
+          compareCanonicalStrings(left.participantId, right.participantId) ||
+          compareCanonicalStrings(left.path, right.path) ||
+          compareCanonicalStrings(left.code, right.code),
       ),
   };
 }
-

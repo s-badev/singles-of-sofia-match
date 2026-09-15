@@ -17,6 +17,17 @@ export function canonicalizeToken(value: string): string {
     .replace(/_+/g, "_");
 }
 
+/** ECMAScript code-unit ordering; stable across host locales and ICU versions. */
+export function compareCanonicalStrings(left: string, right: string): number {
+  if (left < right) {
+    return -1;
+  }
+  if (left > right) {
+    return 1;
+  }
+  return 0;
+}
+
 function canonicalizeForJson(value: unknown): unknown {
   if (Array.isArray(value)) {
     return value.map((item) => canonicalizeForJson(item));
@@ -26,7 +37,7 @@ function canonicalizeForJson(value: unknown): unknown {
     return Object.fromEntries(
       Object.entries(value)
         .filter(([, item]) => item !== undefined)
-        .sort(([left], [right]) => left.localeCompare(right))
+        .sort(([left], [right]) => compareCanonicalStrings(left, right))
         .map(([key, item]) => [key, canonicalizeForJson(item)]),
     );
   }
@@ -63,7 +74,7 @@ export function deepFreeze<T>(value: T): Readonly<T> {
 }
 
 export function uniqueSorted(values: readonly string[]): string[] {
-  return [...new Set(values)].sort((left, right) => left.localeCompare(right));
+  return [...new Set(values)].sort(compareCanonicalStrings);
 }
 
 export function isIntegerInRange(
@@ -78,4 +89,3 @@ export function isIntegerInRange(
     value <= maximum
   );
 }
-

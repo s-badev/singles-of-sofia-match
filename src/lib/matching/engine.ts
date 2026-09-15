@@ -16,7 +16,7 @@ import {
   type RankedCandidate,
   type Reason,
 } from "./types";
-import { isIntegerInRange, stableHash } from "./utils";
+import { compareCanonicalStrings, isIntegerInRange, stableHash } from "./utils";
 
 export class MatchingInputError extends Error {
   readonly code: string;
@@ -144,6 +144,30 @@ function validateConfiguration(
       "EMPTY_SCALE_CATALOG",
       "Lifestyle and communication catalogs must each define at least one key.",
     );
+  }
+
+  for (const [factKey, definition] of Object.entries(
+    normalizationConfig.catalog.facts,
+  )) {
+    const validAllowedValues =
+      definition.allowedValues.length > 0 &&
+      (definition.kind === "array"
+        ? definition.allowedValues.every((value) => typeof value === "string")
+        : definition.kind === "number"
+          ? definition.allowedValues.every(
+              (value) => typeof value === "number" && Number.isFinite(value),
+            )
+          : definition.kind === "scalar" &&
+            definition.allowedValues.every(
+              (value) => typeof value === "string" || typeof value === "boolean",
+            ));
+    if (!validAllowedValues) {
+      throw new MatchingInputError(
+        "INVALID_FACT_CATALOG",
+        `${factKey} has an invalid fact definition.`,
+        { factKey },
+      );
+    }
   }
 
   validateMatrix(
@@ -326,7 +350,10 @@ function buildRankings(
           right.subjectToCandidateScoreBps - left.subjectToCandidateScoreBps ||
           Math.min(right.subjectCoverageBps, right.candidateCoverageBps) -
             Math.min(left.subjectCoverageBps, left.candidateCoverageBps) ||
-          left.candidateParticipantId.localeCompare(right.candidateParticipantId),
+          compareCanonicalStrings(
+            left.candidateParticipantId,
+            right.candidateParticipantId,
+          ),
       );
 
     rankings[participant.participantId] = {
@@ -341,7 +368,9 @@ function buildRankings(
   }
 
   return Object.fromEntries(
-    Object.entries(rankings).sort(([left], [right]) => left.localeCompare(right)),
+    Object.entries(rankings).sort(([left], [right]) =>
+      compareCanonicalStrings(left, right),
+    ),
   );
 }
 
@@ -356,10 +385,14 @@ export function runPreEventMatching(
   const versions = makeVersionStamp(input, normalized.participants);
   const women = normalized.participants
     .filter((participant) => participant.gender === "woman")
-    .sort((left, right) => left.participantId.localeCompare(right.participantId));
+    .sort((left, right) =>
+      compareCanonicalStrings(left.participantId, right.participantId),
+    );
   const men = normalized.participants
     .filter((participant) => participant.gender === "man")
-    .sort((left, right) => left.participantId.localeCompare(right.participantId));
+    .sort((left, right) =>
+      compareCanonicalStrings(left.participantId, right.participantId),
+    );
 
   const eligiblePairs: PairEvaluation[] = [];
   const excludedPairs: ExcludedPair[] = [];
@@ -427,8 +460,12 @@ export function runPreEventMatching(
     }
   }
 
-  eligiblePairs.sort((left, right) => left.pairId.localeCompare(right.pairId));
-  excludedPairs.sort((left, right) => left.pairId.localeCompare(right.pairId));
+  eligiblePairs.sort((left, right) =>
+    compareCanonicalStrings(left.pairId, right.pairId),
+  );
+  excludedPairs.sort((left, right) =>
+    compareCanonicalStrings(left.pairId, right.pairId),
+  );
   const rankings = buildRankings(normalized.participants, eligiblePairs, topN);
 
   return {
@@ -450,4 +487,3 @@ export function runPreEventMatching(
     },
   };
 }
-

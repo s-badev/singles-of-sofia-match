@@ -171,9 +171,12 @@ export const DEFAULT_NORMALIZATION_CONFIG: NormalizationConfig = deepFreeze({
       "directness",
     ],
     facts: {
-      smoking: ["never", "socially", "regularly"],
-      has_children: [true, false],
-      has_pets: [true, false],
+      smoking: {
+        kind: "scalar",
+        allowedValues: ["never", "socially", "regularly"],
+      },
+      has_children: { kind: "scalar", allowedValues: [true, false] },
+      has_pets: { kind: "scalar", allowedValues: [true, false] },
     },
   },
 });
@@ -195,4 +198,3 @@ export const DEFAULT_MATCHING_CONFIG: MatchingConfig = deepFreeze({
   relationshipIntentMatrix,
   familyPlanMatrix,
 });
-
