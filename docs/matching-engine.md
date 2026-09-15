@@ -17,6 +17,10 @@ const result = runPreEventMatching({
   runId: "synthetic-run-1",
   eventId: "event-1",
   eventDate: "2026-09-13",
+  eventAgeEligibility: {
+    woman: { minAge: 25, maxAge: 38 },
+    man: { minAge: 26, maxAge: 39 },
+  },
   participants: syntheticParticipants,
   normalizationConfig: DEFAULT_NORMALIZATION_CONFIG,
   matchingConfig: DEFAULT_MATCHING_CONFIG,
@@ -41,12 +45,14 @@ Scores and coverage use integer basis points from 0 through 10,000. A value of 8
 1. Validate the run and immutable configuration.
 2. Normalize and validate participants without guessing unknown answers.
 3. Generate the complete woman–man cross-product.
-4. Apply participant status, mutual gender preference, inclusive age range, and explicit deal-breaker constraints.
+4. Apply participant status, event-level age eligibility, mutual gender preference, and explicit deal-breaker constraints.
 5. Score relationship intentions, values, family plans, desired qualities, lifestyle, interests, and communication in both directions.
 6. Calculate the harmonic mutual score.
 7. Rank each participant's scoreable candidates independently.
 
 The initial weights are 20% relationship intention, 20% values, 20% family plans, 15% desired qualities, 10% lifestyle, 10% interests, and 5% communication. Profession is fixed at zero.
+
+Each run supplies inclusive event age bands independently for women and men. Participant age is the participant's age at the event and is used only as a pair-scoped hard eligibility constraint. The engine applies no global age limits, creates no participant partner-age preferences, gives no compatibility points for age or age gap, and never uses age as a ranking tie-break. Event age eligibility is part of the canonical input hash and run metadata, not the matching configuration or configuration hash.
 
 Missing soft answers lower coverage but do not automatically exclude a pair. Missing hard-constraint data excludes the pair. A constraint-eligible pair with no scoreable dimensions is returned for inspection but omitted from rankings.
 

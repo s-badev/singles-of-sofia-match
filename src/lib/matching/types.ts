@@ -113,10 +113,6 @@ export interface RawParticipantInput {
   readonly age: number | string;
   readonly status: string;
   readonly acceptedGenders: readonly string[];
-  readonly preferredAgeRange: {
-    readonly min: number | string;
-    readonly max: number | string;
-  };
   readonly dealBreakers?: readonly RawDealBreakerRule[];
   readonly facts?: Readonly<Record<string, FactValue>>;
   readonly answers: RawQuestionnaireAnswers;
@@ -180,10 +176,6 @@ export interface NormalizedParticipant {
   readonly age: number | null;
   readonly status: ParticipantStatus | null;
   readonly acceptedGenders: readonly Gender[];
-  readonly preferredAgeRange: {
-    readonly min: number | null;
-    readonly max: number | null;
-  };
   readonly dealBreakers: readonly DealBreakerRule[];
   readonly facts: Readonly<Record<string, FactValue>>;
   readonly answers: {
@@ -231,10 +223,21 @@ export interface MatchingConfig {
   readonly familyPlanMatrix: CompatibilityMatrix;
 }
 
+export interface EventAgeBand {
+  readonly minAge: number;
+  readonly maxAge: number;
+}
+
+export interface EventAgeEligibility {
+  readonly woman: EventAgeBand;
+  readonly man: EventAgeBand;
+}
+
 export interface PreEventMatchingInput {
   readonly runId: string;
   readonly eventId: string;
   readonly eventDate: string;
+  readonly eventAgeEligibility: EventAgeEligibility;
   readonly participants: readonly RawParticipantInput[];
   readonly normalizationConfig: NormalizationConfig;
   readonly matchingConfig: MatchingConfig;
@@ -353,6 +356,7 @@ export interface MatchingRunMetadata {
   readonly runId: string;
   readonly eventId: string;
   readonly eventDate: string;
+  readonly eventAgeEligibility: EventAgeEligibility;
   readonly algorithmVersion: string;
   readonly normalizationVersion: string;
   readonly questionnaireVersion: string;

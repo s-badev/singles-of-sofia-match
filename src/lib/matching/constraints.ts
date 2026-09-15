@@ -2,6 +2,7 @@ import type {
   ConstraintDirection,
   ConstraintResult,
   DealBreakerRule,
+  EventAgeEligibility,
   FactValue,
   NormalizedParticipant,
 } from "./types";
@@ -102,6 +103,7 @@ function evaluateDealBreakers(
 export function evaluatePairConstraints(
   participantA: NormalizedParticipant,
   participantB: NormalizedParticipant,
+  eventAgeEligibility: EventAgeEligibility,
 ): readonly ConstraintResult[] {
   const results: ConstraintResult[] = [];
   const push = (
@@ -181,53 +183,35 @@ export function evaluatePairConstraints(
     },
   );
 
-  const aHasAgeData =
-    participantB.age !== null &&
-    participantA.preferredAgeRange.min !== null &&
-    participantA.preferredAgeRange.max !== null;
-  const bHasAgeData =
-    participantA.age !== null &&
-    participantB.preferredAgeRange.min !== null &&
-    participantB.preferredAgeRange.max !== null;
-  const aAgeMatch =
-    aHasAgeData &&
-    participantB.age! >= participantA.preferredAgeRange.min! &&
-    participantB.age! <= participantA.preferredAgeRange.max!;
-  const bAgeMatch =
-    bHasAgeData &&
-    participantA.age! >= participantB.preferredAgeRange.min! &&
-    participantA.age! <= participantB.preferredAgeRange.max!;
+  for (const participant of [participantA, participantB]) {
+    const ageBand = participant.gender === "woman"
+      ? eventAgeEligibility.woman
+      : participant.gender === "man"
+        ? eventAgeEligibility.man
+        : null;
+    const hasAgeData = participant.age !== null && ageBand !== null;
+    const ageMatch =
+      hasAgeData &&
+      participant.age! >= ageBand.minAge &&
+      participant.age! <= ageBand.maxAge;
 
-  push(
-    !aHasAgeData
-      ? "INSUFFICIENT_CONSTRAINT_DATA"
-      : aAgeMatch
-        ? "AGE_IN_PREFERRED_RANGE"
-        : "AGE_OUTSIDE_PREFERRED_RANGE",
-    "A_TO_B",
-    Boolean(aAgeMatch),
-    {
-      subjectParticipantId: participantA.participantId,
-      candidateAge: participantB.age ?? "missing",
-      preferredMin: participantA.preferredAgeRange.min ?? "missing",
-      preferredMax: participantA.preferredAgeRange.max ?? "missing",
-    },
-  );
-  push(
-    !bHasAgeData
-      ? "INSUFFICIENT_CONSTRAINT_DATA"
-      : bAgeMatch
-        ? "AGE_IN_PREFERRED_RANGE"
-        : "AGE_OUTSIDE_PREFERRED_RANGE",
-    "B_TO_A",
-    Boolean(bAgeMatch),
-    {
-      subjectParticipantId: participantB.participantId,
-      candidateAge: participantA.age ?? "missing",
-      preferredMin: participantB.preferredAgeRange.min ?? "missing",
-      preferredMax: participantB.preferredAgeRange.max ?? "missing",
-    },
-  );
+    push(
+      !hasAgeData
+        ? "INSUFFICIENT_EVENT_AGE_DATA"
+        : ageMatch
+          ? "PARTICIPANT_IN_EVENT_AGE_RANGE"
+          : "PARTICIPANT_OUTSIDE_EVENT_AGE_RANGE",
+      "PAIR",
+      Boolean(ageMatch),
+      {
+        participantId: participant.participantId,
+        gender: participant.gender ?? "missing",
+        age: participant.age ?? "missing",
+        minAge: ageBand?.minAge ?? "missing",
+        maxAge: ageBand?.maxAge ?? "missing",
+      },
+    );
+  }
 
   results.push(...evaluateDealBreakers(participantA, participantB, "A_TO_B"));
   results.push(...evaluateDealBreakers(participantB, participantA, "B_TO_A"));

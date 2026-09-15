@@ -95,8 +95,8 @@ const familyPlanMatrix: CompatibilityMatrix = {
 };
 
 export const DEFAULT_NORMALIZATION_CONFIG: NormalizationConfig = deepFreeze({
-  version: "1.0.0",
-  questionnaireVersion: "synthetic-v1",
+  version: "1.1.0",
+  questionnaireVersion: "synthetic-v2",
   aliases: {
     serious_relationship: "long_term",
     longterm: "long_term",
@@ -183,7 +183,7 @@ export const DEFAULT_NORMALIZATION_CONFIG: NormalizationConfig = deepFreeze({
 
 export const DEFAULT_MATCHING_CONFIG: MatchingConfig = deepFreeze({
   configId: "phase1-default-v1",
-  algorithmVersion: "1.0.0",
+  algorithmVersion: "1.1.0",
   lowCoverageThresholdBps: 7_000,
   weights: {
     relationshipIntent: 2_000,

@@ -55,9 +55,13 @@ type AddDiagnostic = (
   details?: Readonly<Record<string, string | number | boolean>>,
 ) => void;
 
-function parseInteger(value: number | string): number | null {
+function parseInteger(value: unknown): number | null {
   if (typeof value === "number") {
-    return Number.isInteger(value) ? value : null;
+    return Number.isFinite(value) && Number.isInteger(value) ? value : null;
+  }
+
+  if (typeof value !== "string") {
+    return null;
   }
 
   const trimmed = value.trim();
@@ -66,7 +70,7 @@ function parseInteger(value: number | string): number | null {
   }
 
   const parsed = Number(trimmed);
-  return Number.isSafeInteger(parsed) ? parsed : null;
+  return Number.isFinite(parsed) && Number.isInteger(parsed) ? parsed : null;
 }
 
 function normalizeState(
@@ -617,20 +621,8 @@ function normalizeParticipant(
     : null;
 
   const age = parseInteger(raw.age);
-  if (age === null || !isIntegerInRange(age, 18, 100)) {
+  if (age === null) {
     addDiagnostic("error", "INVALID_AGE", "age");
-  }
-
-  const minAge = parseInteger(raw.preferredAgeRange.min);
-  const maxAge = parseInteger(raw.preferredAgeRange.max);
-  if (
-    minAge === null ||
-    maxAge === null ||
-    !isIntegerInRange(minAge, 18, 100) ||
-    !isIntegerInRange(maxAge, 18, 100) ||
-    minAge > maxAge
-  ) {
-    addDiagnostic("error", "INVALID_PREFERRED_AGE_RANGE", "preferredAgeRange");
   }
 
   const acceptedGenders = uniqueSorted(
@@ -666,9 +658,6 @@ function normalizeParticipant(
     }
   }
 
-  if (age !== null) {
-    facts.age = age;
-  }
   if (gender !== null) {
     facts.gender = gender;
   }
@@ -703,13 +692,9 @@ function normalizeParticipant(
     eventId: raw.eventId.trim(),
     questionnaireVersion: raw.questionnaireVersion,
     gender,
-    age: age !== null && isIntegerInRange(age, 18, 100) ? age : null,
+    age,
     status,
     acceptedGenders,
-    preferredAgeRange: {
-      min: minAge !== null && isIntegerInRange(minAge, 18, 100) ? minAge : null,
-      max: maxAge !== null && isIntegerInRange(maxAge, 18, 100) ? maxAge : null,
-    },
     dealBreakers,
     facts: Object.fromEntries(
       Object.entries(facts).sort(([left], [right]) =>

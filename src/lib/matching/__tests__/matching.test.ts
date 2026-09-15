@@ -9,6 +9,7 @@ import { createPairId } from "../constraints";
 import { harmonicMean } from "../scoring";
 import type {
   DimensionKey,
+  EventAgeEligibility,
   NormalizationConfig,
   PairEvaluation,
   PreEventMatchingInput,
@@ -23,6 +24,11 @@ import {
   makeParticipant,
 } from "./fixtures";
 
+const DEFAULT_EVENT_AGE_ELIGIBILITY: EventAgeEligibility = {
+  woman: { minAge: 0, maxAge: 200 },
+  man: { minAge: 0, maxAge: 200 },
+};
+
 function makeInput(
   participants: readonly RawParticipantInput[],
   overrides: Partial<PreEventMatchingInput> = {},
@@ -31,6 +37,7 @@ function makeInput(
     runId: "run-1",
     eventId: "event-1",
     eventDate: "2026-09-13",
+    eventAgeEligibility: DEFAULT_EVENT_AGE_ELIGIBILITY,
     participants,
     normalizationConfig: DEFAULT_NORMALIZATION_CONFIG,
     matchingConfig: DEFAULT_MATCHING_CONFIG,
@@ -159,6 +166,63 @@ const INVALID_DEAL_BREAKER_CASES: readonly {
   },
 ];
 
+const INVALID_EVENT_AGE_ELIGIBILITY_CASES: readonly {
+  readonly name: string;
+  readonly value: unknown;
+}[] = [
+  { name: "missing configuration", value: undefined },
+  {
+    name: "missing woman band",
+    value: { man: { minAge: 21, maxAge: 38 } },
+  },
+  {
+    name: "missing man band",
+    value: { woman: { minAge: 21, maxAge: 38 } },
+  },
+  {
+    name: "missing range field",
+    value: {
+      woman: { minAge: 21 },
+      man: { minAge: 21, maxAge: 38 },
+    },
+  },
+  {
+    name: "non-integer range value",
+    value: {
+      woman: { minAge: 21.5, maxAge: 38 },
+      man: { minAge: 21, maxAge: 38 },
+    },
+  },
+  {
+    name: "NaN range value",
+    value: {
+      woman: { minAge: Number.NaN, maxAge: 38 },
+      man: { minAge: 21, maxAge: 38 },
+    },
+  },
+  {
+    name: "positive infinite range value",
+    value: {
+      woman: { minAge: 21, maxAge: Number.POSITIVE_INFINITY },
+      man: { minAge: 21, maxAge: 38 },
+    },
+  },
+  {
+    name: "negative infinite range value",
+    value: {
+      woman: { minAge: 21, maxAge: 38 },
+      man: { minAge: Number.NEGATIVE_INFINITY, maxAge: 38 },
+    },
+  },
+  {
+    name: "reversed range",
+    value: {
+      woman: { minAge: 39, maxAge: 38 },
+      man: { minAge: 21, maxAge: 38 },
+    },
+  },
+];
+
 describe("run validation", () => {
   it("rejects invalid dates, top N values, duplicate IDs, and mixed events", () => {
     const pair = [makeParticipant("W1", "woman"), makeParticipant("M1", "man")];
@@ -177,6 +241,52 @@ describe("run validation", () => {
         makeInput([pair[0], { ...pair[1], eventId: "event-2" }]),
       ),
     ).toThrow("Every participant must belong");
+  });
+
+  it.each(INVALID_EVENT_AGE_ELIGIBILITY_CASES)(
+    "rejects $name as invalid event age eligibility",
+    ({ value }) => {
+      const participants = [
+        makeParticipant("W1", "woman"),
+        makeParticipant("M1", "man"),
+      ];
+      const input = {
+        ...makeInput(participants),
+        eventAgeEligibility: value,
+      } as unknown as PreEventMatchingInput;
+
+      let thrown: unknown;
+      try {
+        runPreEventMatching(input);
+      } catch (error) {
+        thrown = error;
+      }
+
+      expect(thrown).toBeInstanceOf(MatchingInputError);
+      expect((thrown as MatchingInputError).code).toBe(
+        "INVALID_EVENT_AGE_ELIGIBILITY",
+      );
+    },
+  );
+
+  it("accepts structurally valid event bands without global age limits", () => {
+    const result = runPreEventMatching(
+      makeInput(
+        [
+          makeParticipant("W1", "woman", { age: -10 }),
+          makeParticipant("M1", "man", { age: 1_000 }),
+        ],
+        {
+          eventAgeEligibility: {
+            woman: { minAge: -20, maxAge: -1 },
+            man: { minAge: 500, maxAge: 2_000 },
+          },
+        },
+      ),
+    );
+
+    expect(result.eligiblePairs).toHaveLength(1);
+    expect(result.participantDiagnostics).toHaveLength(0);
   });
 
   it("requires exact total weights and keeps profession at zero", () => {
@@ -200,6 +310,33 @@ describe("run validation", () => {
     expect(() =>
       runPreEventMatching(makeInput(pair, { matchingConfig: professionWeighted })),
     ).toThrow("Profession must have zero weight");
+  });
+
+  it("rejects age as a configurable deal-breaker fact", () => {
+    const participants = [
+      makeParticipant("W1", "woman"),
+      makeParticipant("M1", "man"),
+    ];
+    const normalizationConfig: NormalizationConfig = {
+      ...DEFAULT_NORMALIZATION_CONFIG,
+      catalog: {
+        ...DEFAULT_NORMALIZATION_CONFIG.catalog,
+        facts: {
+          ...DEFAULT_NORMALIZATION_CONFIG.catalog.facts,
+          age: { kind: "number", allowedValues: [30] },
+        },
+      },
+    };
+
+    let thrown: unknown;
+    try {
+      runPreEventMatching(makeInput(participants, { normalizationConfig }));
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(MatchingInputError);
+    expect((thrown as MatchingInputError).code).toBe("AGE_FACT_NOT_ALLOWED");
   });
 });
 
@@ -265,43 +402,57 @@ describe("normalization and constraints", () => {
     );
   });
 
-  it("accepts inclusive age boundaries", () => {
-    const pair = [
-      makeParticipant("W1", "woman", {
-        age: 30,
-        preferredAgeRange: { min: 30, max: 30 },
-      }),
-      makeParticipant("M1", "man", {
-        age: 30,
-        preferredAgeRange: { min: 30, max: 30 },
-      }),
+  it("accepts inclusive event-age boundaries for asymmetric gender bands", () => {
+    const participants = [
+      makeParticipant("W-min", "woman", { age: 25 }),
+      makeParticipant("W-max", "woman", { age: 38 }),
+      makeParticipant("M-min", "man", { age: 26 }),
+      makeParticipant("M-max", "man", { age: 39 }),
     ];
-    const result = runPreEventMatching(makeInput(pair));
+    const result = runPreEventMatching(
+      makeInput(participants, {
+        eventAgeEligibility: {
+          woman: { minAge: 25, maxAge: 38 },
+          man: { minAge: 26, maxAge: 39 },
+        },
+      }),
+    );
 
-    expect(result.eligiblePairs).toHaveLength(1);
+    expect(result.eligiblePairs).toHaveLength(4);
     expect(result.excludedPairs).toHaveLength(0);
+    expect(
+      result.eligiblePairs
+        .flatMap(({ constraints }) => constraints)
+        .filter(({ code }) => code === "PARTICIPANT_IN_EVENT_AGE_RANGE")
+        .every(({ direction, passed }) => direction === "PAIR" && passed),
+    ).toBe(true);
   });
 
-  it("reports multiple bidirectional constraint failures without scoring", () => {
+  it("reports multiple constraints including pair-scoped event-age failures", () => {
     const woman = makeParticipant("W1", "woman", {
-      age: 30,
+      age: 20,
       acceptedGenders: ["woman"],
-      preferredAgeRange: { min: 18, max: 29 },
       dealBreakers: [
         { factKey: "smoking", operator: "equals", value: "regularly" },
       ],
     });
     const man = makeParticipant("M1", "man", {
-      age: 31,
+      age: 40,
       acceptedGenders: ["man"],
-      preferredAgeRange: { min: 18, max: 29 },
       facts: {
         smoking: "regularly",
         has_children: false,
         has_pets: false,
       },
     });
-    const result = runPreEventMatching(makeInput([woman, man]));
+    const result = runPreEventMatching(
+      makeInput([woman, man], {
+        eventAgeEligibility: {
+          woman: { minAge: 21, maxAge: 38 },
+          man: { minAge: 21, maxAge: 38 },
+        },
+      }),
+    );
     const excluded = result.excludedPairs[0];
 
     expect(excluded.scoringStatus).toBe("NOT_SCORED_CONSTRAINT_FAILURE");
@@ -309,10 +460,164 @@ describe("normalization and constraints", () => {
     expect(excluded.exclusionReasons.map(({ code }) => code)).toEqual(
       expect.arrayContaining([
         "GENDER_PREFERENCE_MISMATCH",
-        "AGE_OUTSIDE_PREFERRED_RANGE",
+        "PARTICIPANT_OUTSIDE_EVENT_AGE_RANGE",
         "EXPLICIT_DEAL_BREAKER",
       ]),
     );
+    expect(
+      excluded.exclusionReasons.filter(
+        ({ code }) => code === "PARTICIPANT_OUTSIDE_EVENT_AGE_RANGE",
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        direction: "PAIR",
+        details: expect.objectContaining({
+          participantId: "W1",
+          gender: "woman",
+          age: 20,
+          minAge: 21,
+          maxAge: 38,
+        }),
+      }),
+      expect.objectContaining({
+        direction: "PAIR",
+        details: expect.objectContaining({
+          participantId: "M1",
+          gender: "man",
+          age: 40,
+          minAge: 21,
+          maxAge: 38,
+        }),
+      }),
+    ]);
+  });
+
+  it("keeps every out-of-range participant pair structurally observable", () => {
+    const result = runPreEventMatching(
+      makeInput(
+        [
+          makeParticipant("W1", "woman", { age: 20 }),
+          makeParticipant("M1", "man", { age: 30 }),
+          makeParticipant("M2", "man", { age: 31 }),
+        ],
+        {
+          eventAgeEligibility: {
+            woman: { minAge: 21, maxAge: 38 },
+            man: { minAge: 21, maxAge: 38 },
+          },
+        },
+      ),
+    );
+
+    expect(result.metadata.structuralPairCount).toBe(2);
+    expect(result.eligiblePairs).toHaveLength(0);
+    expect(result.excludedPairs).toHaveLength(2);
+    expect(
+      result.excludedPairs.every((pair) =>
+        pair.exclusionReasons.some(
+          ({ code, direction }) =>
+            code === "PARTICIPANT_OUTSIDE_EVENT_AGE_RANGE" &&
+            direction === "PAIR",
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  it.each([
+    { name: "missing", value: undefined },
+    { name: "null", value: null },
+    { name: "empty string", value: "" },
+    { name: "whitespace-only string", value: "   " },
+    { name: "NaN", value: Number.NaN },
+    { name: "positive infinity", value: Number.POSITIVE_INFINITY },
+    { name: "negative infinity", value: Number.NEGATIVE_INFINITY },
+    { name: "non-integer number", value: 30.5 },
+    { name: "invalid string", value: "not-an-age" },
+  ])(
+    "reports $name participant age as insufficient event-age data",
+    ({ value }) => {
+      const participant = {
+        ...makeParticipant("W1", "woman"),
+        age: value,
+      } as unknown as RawParticipantInput;
+      const result = runPreEventMatching(
+        makeInput([participant, makeParticipant("M1", "man")]),
+      );
+
+      expect(result.metadata.structuralPairCount).toBe(1);
+      expect(result.participantDiagnostics).toContainEqual(
+        expect.objectContaining({ participantId: "W1", code: "INVALID_AGE" }),
+      );
+      expect(result.eligiblePairs).toHaveLength(0);
+      expect(result.excludedPairs).toHaveLength(1);
+      expect(result.excludedPairs[0]).toEqual(
+        expect.objectContaining({
+          aToBScoreBps: null,
+          bToAScoreBps: null,
+          mutualScoreBps: null,
+          exclusionReasons: expect.arrayContaining([
+            expect.objectContaining({
+              code: "INSUFFICIENT_EVENT_AGE_DATA",
+              direction: "PAIR",
+              details: expect.objectContaining({ participantId: "W1" }),
+            }),
+          ]),
+        }),
+      );
+      expect(result.rankings.W1.candidates).toHaveLength(0);
+      expect(result.rankings.M1.candidates).toHaveLength(0);
+    },
+  );
+
+  it("keeps age and age gaps out of compatibility scoring and ranking ties", () => {
+    const result = runPreEventMatching(
+      makeInput(
+        [
+          makeParticipant("W1", "woman", { age: 30 }),
+          makeParticipant("M-Z", "man", { age: 30 }),
+          makeParticipant("M-A", "man", { age: 60 }),
+        ],
+        {
+          topN: 2,
+          eventAgeEligibility: {
+            woman: { minAge: 20, maxAge: 70 },
+            man: { minAge: 20, maxAge: 70 },
+          },
+        },
+      ),
+    );
+    const pairs = result.eligiblePairs.filter(
+      ({ participantAId }) => participantAId === "W1",
+    );
+
+    expect(pairs).toHaveLength(2);
+    expect(pairs[0].aToB.scoreBps).toBe(pairs[1].aToB.scoreBps);
+    expect(pairs[0].bToA.scoreBps).toBe(pairs[1].bToA.scoreBps);
+    expect(pairs[0].mutualScoreBps).toBe(pairs[1].mutualScoreBps);
+    expect(pairs[0].aToB.coverageBps).toBe(pairs[1].aToB.coverageBps);
+    expect(pairs[0].aToB.dimensions).toEqual(pairs[1].aToB.dimensions);
+    expect(result.rankings.W1.candidates.map(({ candidateParticipantId }) =>
+      candidateParticipantId)).toEqual(["M-A", "M-Z"]);
+  });
+
+  it("hashes and reports event age eligibility as run input only", () => {
+    const participants = [
+      makeParticipant("W1", "woman"),
+      makeParticipant("M1", "man"),
+    ];
+    const first = runPreEventMatching(makeInput(participants));
+    const secondAgeEligibility: EventAgeEligibility = {
+      woman: { minAge: 21, maxAge: 44 },
+      man: { minAge: 22, maxAge: 45 },
+    };
+    const second = runPreEventMatching(
+      makeInput(participants, { eventAgeEligibility: secondAgeEligibility }),
+    );
+
+    expect(first.metadata.inputHash).not.toBe(second.metadata.inputHash);
+    expect(first.metadata.configHash).toBe(second.metadata.configHash);
+    expect(second.metadata.configId).toBe("phase1-default-v1");
+    expect(second.metadata.eventAgeEligibility).toEqual(secondAgeEligibility);
   });
 
   it("excludes withdrawn participants from every affected pair", () => {
@@ -834,9 +1139,9 @@ describe("ranking and scale behavior", () => {
     expect(JSON.stringify(first)).toBe(JSON.stringify(reordered));
     expect(first.metadata).toEqual(
       expect.objectContaining({
-        algorithmVersion: "1.0.0",
-        normalizationVersion: "1.0.0",
-        questionnaireVersion: "synthetic-v1",
+        algorithmVersion: "1.1.0",
+        normalizationVersion: "1.1.0",
+        questionnaireVersion: "synthetic-v2",
         configId: "phase1-default-v1",
         hashAlgorithm: "fnv1a32",
       }),

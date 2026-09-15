@@ -4,6 +4,7 @@ import { harmonicMean, scoreDirection } from "./scoring";
 import {
   ALL_DIMENSIONS,
   type CompatibilityMatrix,
+  type EventAgeEligibility,
   type ExcludedPair,
   type MatchingConfig,
   type MatchingVersionStamp,
@@ -16,7 +17,12 @@ import {
   type RankedCandidate,
   type Reason,
 } from "./types";
-import { compareCanonicalStrings, isIntegerInRange, stableHash } from "./utils";
+import {
+  canonicalizeToken,
+  compareCanonicalStrings,
+  isIntegerInRange,
+  stableHash,
+} from "./utils";
 
 export class MatchingInputError extends Error {
   readonly code: string;
@@ -59,6 +65,49 @@ function assertValidEventDate(eventDate: string): void {
       "INVALID_EVENT_DATE",
       "eventDate must be a real calendar date.",
     );
+  }
+}
+
+function validateEventAgeEligibility(
+  value: unknown,
+): asserts value is EventAgeEligibility {
+  const reject = (gender?: "woman" | "man"): never => {
+    throw new MatchingInputError(
+      "INVALID_EVENT_AGE_ELIGIBILITY",
+      "eventAgeEligibility must define finite integer minAge and maxAge values with minAge less than or equal to maxAge for both women and men.",
+      gender === undefined ? undefined : { gender },
+    );
+  };
+
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    reject();
+  }
+
+  const eligibility = value as Record<string, unknown>;
+  for (const gender of ["woman", "man"] as const) {
+    const rawBand = eligibility[gender];
+    if (
+      rawBand === null ||
+      typeof rawBand !== "object" ||
+      Array.isArray(rawBand)
+    ) {
+      reject(gender);
+    }
+
+    const band = rawBand as Record<string, unknown>;
+    const minAge = band.minAge;
+    const maxAge = band.maxAge;
+    if (
+      typeof minAge !== "number" ||
+      !Number.isFinite(minAge) ||
+      !Number.isInteger(minAge) ||
+      typeof maxAge !== "number" ||
+      !Number.isFinite(maxAge) ||
+      !Number.isInteger(maxAge) ||
+      minAge > maxAge
+    ) {
+      reject(gender);
+    }
   }
 }
 
@@ -149,6 +198,14 @@ function validateConfiguration(
   for (const [factKey, definition] of Object.entries(
     normalizationConfig.catalog.facts,
   )) {
+    if (canonicalizeToken(factKey) === "age") {
+      throw new MatchingInputError(
+        "AGE_FACT_NOT_ALLOWED",
+        "Age is reserved for event eligibility and cannot be configured as a deal-breaker fact.",
+        { factKey },
+      );
+    }
+
     const validAllowedValues =
       definition.allowedValues.length > 0 &&
       (definition.kind === "array"
@@ -186,6 +243,7 @@ function validateRun(input: PreEventMatchingInput): number {
   assertNonEmpty(input.runId, "INVALID_RUN_ID", "runId");
   assertNonEmpty(input.eventId, "INVALID_EVENT_ID", "eventId");
   assertValidEventDate(input.eventDate);
+  validateEventAgeEligibility(input.eventAgeEligibility);
   validateConfiguration(input.matchingConfig, input.normalizationConfig);
 
   const topN = input.topN ?? 5;
@@ -276,6 +334,7 @@ function makeVersionStamp(
     normalizationConfig: input.normalizationConfig,
   });
   const inputHash = stableHash({
+    eventAgeEligibility: input.eventAgeEligibility,
     eventDate: input.eventDate,
     eventId: input.eventId.trim(),
     participants: normalizedParticipants,
@@ -403,7 +462,11 @@ export function runPreEventMatching(
         participantA.participantId,
         participantB.participantId,
       );
-      const constraints = evaluatePairConstraints(participantA, participantB);
+      const constraints = evaluatePairConstraints(
+        participantA,
+        participantB,
+        input.eventAgeEligibility,
+      );
       const reasons = exclusionReasons(constraints);
 
       if (reasons.length > 0) {
@@ -477,6 +540,10 @@ export function runPreEventMatching(
       runId: input.runId.trim(),
       eventId: input.eventId.trim(),
       eventDate: input.eventDate,
+      eventAgeEligibility: {
+        woman: { ...input.eventAgeEligibility.woman },
+        man: { ...input.eventAgeEligibility.man },
+      },
       ...versions,
       hashAlgorithm: "fnv1a32",
       topN,
