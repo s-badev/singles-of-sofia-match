@@ -57,7 +57,7 @@ type AddDiagnostic = (
 
 function parseInteger(value: unknown): number | null {
   if (typeof value === "number") {
-    return Number.isFinite(value) && Number.isInteger(value) ? value : null;
+    return Number.isSafeInteger(value) ? value : null;
   }
 
   if (typeof value !== "string") {
@@ -70,7 +70,7 @@ function parseInteger(value: unknown): number | null {
   }
 
   const parsed = Number(trimmed);
-  return Number.isFinite(parsed) && Number.isInteger(parsed) ? parsed : null;
+  return Number.isSafeInteger(parsed) ? parsed : null;
 }
 
 function normalizeState(

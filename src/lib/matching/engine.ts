@@ -74,7 +74,7 @@ function validateEventAgeEligibility(
   const reject = (gender?: "woman" | "man"): never => {
     throw new MatchingInputError(
       "INVALID_EVENT_AGE_ELIGIBILITY",
-      "eventAgeEligibility must define finite integer minAge and maxAge values with minAge less than or equal to maxAge for both women and men.",
+      "eventAgeEligibility must define safely representable integer minAge and maxAge values with minAge less than or equal to maxAge for both women and men.",
       gender === undefined ? undefined : { gender },
     );
   };
@@ -99,11 +99,9 @@ function validateEventAgeEligibility(
     const maxAge = band.maxAge;
     if (
       typeof minAge !== "number" ||
-      !Number.isFinite(minAge) ||
-      !Number.isInteger(minAge) ||
+      !Number.isSafeInteger(minAge) ||
       typeof maxAge !== "number" ||
-      !Number.isFinite(maxAge) ||
-      !Number.isInteger(maxAge) ||
+      !Number.isSafeInteger(maxAge) ||
       minAge > maxAge
     ) {
       reject(gender);
@@ -193,6 +191,16 @@ function validateConfiguration(
       "EMPTY_SCALE_CATALOG",
       "Lifestyle and communication catalogs must each define at least one key.",
     );
+  }
+
+  for (const aliasKey of Object.keys(normalizationConfig.aliases)) {
+    if (canonicalizeToken(aliasKey) === "age") {
+      throw new MatchingInputError(
+        "AGE_FACT_NOT_ALLOWED",
+        "Age is reserved for event eligibility and cannot be configured as a generic fact alias.",
+        { aliasKey },
+      );
+    }
   }
 
   for (const [factKey, definition] of Object.entries(

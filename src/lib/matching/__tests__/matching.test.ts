@@ -221,6 +221,23 @@ const INVALID_EVENT_AGE_ELIGIBILITY_CASES: readonly {
       man: { minAge: 21, maxAge: 38 },
     },
   },
+  {
+    name: "unsafe minimum range value",
+    value: {
+      woman: {
+        minAge: Number.MAX_SAFE_INTEGER + 1,
+        maxAge: Number.MAX_SAFE_INTEGER + 1,
+      },
+      man: { minAge: 21, maxAge: 38 },
+    },
+  },
+  {
+    name: "unsafe maximum range value",
+    value: {
+      woman: { minAge: 21, maxAge: Number.MAX_SAFE_INTEGER + 1 },
+      man: { minAge: 21, maxAge: 38 },
+    },
+  },
 ];
 
 describe("run validation", () => {
@@ -278,8 +295,8 @@ describe("run validation", () => {
         ],
         {
           eventAgeEligibility: {
-            woman: { minAge: -20, maxAge: -1 },
-            man: { minAge: 500, maxAge: 2_000 },
+            woman: { minAge: Number.MIN_SAFE_INTEGER, maxAge: -1 },
+            man: { minAge: 500, maxAge: Number.MAX_SAFE_INTEGER },
           },
         },
       ),
@@ -331,6 +348,34 @@ describe("run validation", () => {
     let thrown: unknown;
     try {
       runPreEventMatching(makeInput(participants, { normalizationConfig }));
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(MatchingInputError);
+    expect((thrown as MatchingInputError).code).toBe("AGE_FACT_NOT_ALLOWED");
+  });
+
+  it("rejects age as an alias for a generic fact and deal breaker", () => {
+    const normalizationConfig: NormalizationConfig = {
+      ...DEFAULT_NORMALIZATION_CONFIG,
+      aliases: {
+        ...DEFAULT_NORMALIZATION_CONFIG.aliases,
+        age: "has_children",
+      },
+    };
+    const participant = makeParticipant("W1", "woman", {
+      facts: { age: true },
+      dealBreakers: [{ factKey: "age", operator: "equals", value: true }],
+    });
+
+    let thrown: unknown;
+    try {
+      runPreEventMatching(
+        makeInput([participant, makeParticipant("M1", "man")], {
+          normalizationConfig,
+        }),
+      );
     } catch (error) {
       thrown = error;
     }
@@ -533,6 +578,8 @@ describe("normalization and constraints", () => {
     { name: "negative infinity", value: Number.NEGATIVE_INFINITY },
     { name: "non-integer number", value: 30.5 },
     { name: "invalid string", value: "not-an-age" },
+    { name: "unsafe integer number", value: Number.MAX_SAFE_INTEGER + 1 },
+    { name: "unsafe integer string", value: "9007199254740993" },
   ])(
     "reports $name participant age as insufficient event-age data",
     ({ value }) => {
