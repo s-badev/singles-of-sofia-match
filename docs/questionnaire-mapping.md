@@ -68,7 +68,7 @@ Profession is a separate zero-weight boundary case. It is not classified as PII 
 
 `Score now?` describes whether the answer can safely participate in deterministic scoring under this proposed mapping. `Pending approval` is not permission to use a provisional matrix.
 
-For the standalone `real-v1` normalization contract, Q1-Q6 are established required. Requiredness for Q7-Q21 is unresolved: a missing answer may normalize to `null` without a `REQUIRED_FIELD_MISSING` diagnostic. This runtime representation does not declare those fields optional and does not decide whether a future live form or product flow will require them.
+`RawRealQuestionnaireResponse` intentionally declares every raw field optional at the TypeScript boundary so incomplete or malformed external payloads can be represented safely. That TypeScript optionality does not mean those questions are optional in the real form. The standalone `real-v1` normalization policy treats Q1-Q6 as established required and Q7-Q21 as having unresolved requiredness. A missing Q7-Q21 answer may normalize to `null` without a `REQUIRED_FIELD_MISSING` diagnostic; whether a future live form or product flow requires those answers remains a separate decision.
 
 | # | Real field | Input type | Canonical field | Classification | Matching dimension | Directional? | Hard constraint? | Score now? | Weight / subweight | Notes / unresolved decision |
 |---:|---|---|---|---|---|---|---|---|---|---|
@@ -82,7 +82,7 @@ For the standalone `real-v1` normalization contract, Q1-Q6 are established requi
 | 8 | Profession / What do you do for a living? | Free text; requiredness unresolved for real-v1 normalization | `profile.profession` | PROFILE / ZERO-WEIGHT MATCHING FIELD | Profession | No | No | No | 0% fixed | A future adapter may map this to matching-domain `answers.profession`; that field may remain in engine input, serialization, and run input hashing, but contributes no compatibility points, effective weight, pair outcome, ranking, or scoring influence. |
 | 9 | Hobbies / interests | Free text | `profile.hobbiesRaw` | FUTURE_SIGNAL | Interests | Not with current data | No | No | 10% dimension remains configured; 0% usable coverage | Preserve raw text but do not derive tags or similarity. Production treatment requires organizer approval. |
 | 10 | Relationship type / intention | Single-select; requiredness unresolved for real-v1 normalization | `answers.relationshipIntent` | MATCHING_SIGNAL | Relationship intentions | Matrix-capable, but no explicit partner preference | No | Pending approval | 20% | Canonicalization is safe. Scoring requires an approved, versioned matrix; do not reuse synthetic percentages. |
-| 11 | Importance of shared interests | Integer scale with reported 0-10 / 1-10 inconsistency | `answers.sharedInterestsImportance` | FUTURE_SIGNAL | Interests | Potentially, if later used as subject-specific strength | No | No | No modifier approved; base dimension remains 10% | Store separately from interest content. Dynamic weighting would extend the fixed-weight contract and requires approval. |
+| 11 | Importance of shared interests | Integer scale; `real-v1` ingests 0-10 while the reported 0-10 / 1-10 product inconsistency remains unresolved | `answers.sharedInterestsImportance` | FUTURE_SIGNAL | Interests | Potentially, if later used as subject-specific strength | No | No | No modifier approved; base dimension remains 10% | Preserve 0 and emit `Q11_ZERO_RANGE_AMBIGUITY`; assign it no scoring meaning. Store separately from interest content. Dynamic weighting would extend the fixed-weight contract and requires approval. |
 | 12 | Most important in a relationship | Unordered multi-select, up to 3 | `answers.relationshipValues` | MATCHING_SIGNAL | Values | No inherent questionnaire direction; current scorer can differ by direction | No | Canonicalize/store only; production scoring blocked | 20% | Equal-priority tokens are safe to map. Current subject-total normalization can create directional asymmetry, so the production scoring contract requires an explicit decision. |
 | 13 | Qualities that attract you most | Unordered multi-select; reported choose-2 / up-to-3 inconsistency | `answers.desiredPartnerQualities` | MATCHING_SIGNAL | Desired partner qualities | Yes - desired qualities -> candidate self-qualities | No | Yes, together with Q17 | 15% | Equal priority because no order is captured. Use exact shared tokens only. Final maximum selection count is unresolved. |
 | 14 | Social style | Single-select; requiredness unresolved for real-v1 normalization | `answers.socialStyle` | MATCHING_SIGNAL | Lifestyle | Not inherently; matrix may be evaluated both ways | No | No | Lifestyle total 10%; subweight unresolved | Requires a categorical contract and approved matrix. Do not encode as a synthetic 1-5 scale. |
@@ -261,7 +261,7 @@ Q10, Q14, Q15, Q19, Q20, and Q21 describe each participant's own category rather
 
 ### Interests and affection
 
-Q11 could create subject-specific directional strength only if organizers approve extending the current fixed-weight scoring contract. Until then it is stored but unused.
+The standalone `real-v1` normalizer accepts Q11 integers from 0 through 10 as an ingestion policy based on the observed UI range. A submitted 0 is preserved and emits the `Q11_ZERO_RANGE_AMBIGUITY` warning. The reported product/form inconsistency between UI values of 0-10 and wording of 1-10 remains unresolved; no scoring meaning is assigned to 0. Q11 does not modify scoring or weights in this phase. It could create subject-specific directional strength only if organizers later approve extending the fixed-weight scoring contract; until then it is stored but unused.
 
 Q16 says how a participant expresses affection, not how they want to receive it. It therefore provides no defensible expression-to-preference direction. The specification does not infer receiving preference from expression style.
 
@@ -342,7 +342,7 @@ The conservative recommendation is option 3. The configured 5% dimension weight 
 
 ## 8. Questionnaire inconsistencies and design gaps
 
-1. **Interests importance range:** Q11 wording reportedly says 1-10 while the UI includes 0. The allowed range and meaning of zero require organizer confirmation.
+1. **Interests importance range:** `real-v1` ingestion accepts 0-10 and preserves 0 with a `Q11_ZERO_RANGE_AMBIGUITY` warning, but Q11 wording reportedly says 1-10 while the UI includes 0. The future product/form range and meaning of zero require organizer confirmation; normalization assigns zero no scoring meaning.
 2. **Desired qualities count:** Q13 reportedly says "choose 2" in its heading and "up to 3" in helper/UI text. The production maximum requires confirmation.
 3. **Self-described qualities count:** screenshots do not conclusively establish Q17's maximum. No maximum is specified here.
 4. **Hobbies/interests representation:** Q9 free text does not map to the structured deterministic Interests dimension. Organizers must choose structured categories, continued non-scoring, or a future semantic approach.
@@ -362,7 +362,7 @@ The following decisions remain open and must not be resolved by an implementer:
 7. Approve the internal Family/Future subweights for children plan and marriage view.
 8. Approve the internal Lifestyle subweights for social style, date style, and holiday style.
 9. Decide how free-text hobbies are handled in production: unscored, replaced/supplemented by structured categories, or deferred to a later semantic system.
-10. Decide whether Q11's final 0-10 or 1-10 value dynamically modifies the Interests dimension; doing so requires a scoring-contract extension.
+10. Decide the future product/form semantics for Q11's reported 0-10 versus 1-10 range and whether its value dynamically modifies the Interests dimension; doing so requires a scoring-contract extension. This does not change the current `real-v1` 0-10 ingestion policy.
 11. Decide whether and how Q16 can be scored with only an affection-expression answer.
 12. Decide whether to add a preferred affection-reception question.
 13. Decide whether to add structured hobby/interest categories to the form.
