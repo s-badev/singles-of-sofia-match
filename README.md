@@ -1,18 +1,30 @@
-# Singles of Sofia Match
+# 💘 Singles of Sofia Match — Explainable Matchmaking Engine
 
-A deterministic, explainable matchmaking engine for **Singles of Sofia** events.
+<p>
+  <img src="https://img.shields.io/badge/TypeScript-Strict-3178C6?logo=typescript&logoColor=white" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/Next.js-App-000000?logo=next.js&logoColor=white" alt="Next.js" />
+  <img src="https://img.shields.io/badge/Matching-Deterministic-6C63FF" alt="Deterministic Matching" />
+  <img src="https://img.shields.io/badge/Scoring-Explainable-2E8B57" alt="Explainable Scoring" />
+  <img src="https://img.shields.io/badge/Tests-351%20Passing-brightgreen" alt="351 Passing Tests" />
+  <img src="https://img.shields.io/badge/AI%20Matching-None-orange" alt="No AI Matching" />
+  <img src="https://img.shields.io/badge/Status-Active%20Development-blue" alt="Active Development" />
+</p>
 
-The project transforms structured questionnaire responses into transparent compatibility scores and ranked match suggestions while keeping scoring rules explicit, testable, and independent of AI-generated judgments.
+**Singles of Sofia Match** is a deterministic and explainable matchmaking system designed for real **Singles of Sofia** events.
 
-> **Current status:** Phase 1 matching engine, Bulgarian questionnaire normalization, questionnaire-to-matching adapter, and the approved real-questionnaire scoring contract are implemented or specified. Google Sheets ingestion and the organizer dashboard are planned next.
+The project transforms questionnaire responses into structured compatibility signals, evaluates potential matches across multiple relationship dimensions, tracks scoring coverage separately from compatibility, and produces ranked match suggestions for organizers.
+
+Unlike black-box recommendation systems, the matching logic is based on **explicit rules, matrices, deterministic scoring, and auditable reason codes**.
 
 ---
 
-## Overview
+## 📋 Project Description
 
-Singles of Sofia Match is designed as the internal matching system behind real Singles of Sofia events.
+Singles of Sofia Match is being developed as the internal matching engine behind Singles of Sofia events.
 
-The long-term flow is:
+Participants complete a Bulgarian questionnaire covering relationship intentions, values, future plans, lifestyle, desired partner qualities, interests and communication preferences.
+
+The system processes those responses through several independent layers:
 
 ```text
 Tally Questionnaire
@@ -27,78 +39,82 @@ Questionnaire → Matching Adapter
         ↓
 Deterministic Matching Engine
         ↓
+Compatibility Scores & Coverage
+        ↓
 Ranked Match Suggestions
         ↓
 Organizer Dashboard
 ```
 
-The system is intentionally designed so that organizers can understand **why** two participants were matched instead of receiving an opaque AI-generated score.
+The architecture intentionally separates **data ingestion**, **questionnaire normalization**, **matching logic**, and the future **organizer interface**.
 
 ---
 
-## Core Principles
+## ✨ Key Features
 
-- **Deterministic** — identical inputs produce identical results.
-- **Explainable** — compatibility is broken down into explicit dimensions and reason codes.
-- **Privacy-conscious** — identity data is separated from matching evidence.
-- **No AI matchmaking** — no LLM, embeddings, or semantic guessing is used to decide compatibility.
-- **Coverage-aware** — missing information reduces confidence/coverage instead of being treated as incompatibility.
-- **Configurable** — scoring rules and matrices are explicit rather than hidden in model behavior.
-- **Test-driven** — normalization, adapter behavior, scoring, constraints, and edge cases are covered with synthetic tests.
+- **Deterministic Matching** — identical inputs always produce identical results.
+- **Explainable Compatibility** — every score is derived from explicit business rules rather than hidden model behavior.
+- **Directional Scoring** — compatibility is evaluated in both A→B and B→A directions.
+- **Mutual Compatibility** — directional scores are combined through a harmonic mutual score.
+- **Coverage Tracking** — missing information reduces scoring coverage instead of being treated as incompatibility.
+- **Hard Constraints** — structural eligibility is evaluated before compatibility scoring.
+- **Event Age Eligibility** — age is used for event eligibility only, never as a compatibility preference.
+- **Bulgarian Questionnaire Support** — exact production Tally labels normalize into stable internal tokens.
+- **Questionnaire Adapter** — real questionnaire data is converted safely into the matching-engine contract.
+- **Privacy-Aware Design** — names, emails and social handles are separated from matching evidence.
+- **Synthetic Test Data Only** — real participant information is never stored in repository fixtures.
+- **No AI Match Decisions** — no LLMs, embeddings or semantic guessing decide compatibility.
 
 ---
 
-## Matching Model
+## 🧠 Matching Model
 
-The Phase 1 model uses the following top-level dimensions:
+The matching engine uses eight explicit compatibility dimensions:
 
 | Dimension | Weight |
-| --- | ---: |
-| Relationship intentions | 20% |
-| Values | 20% |
-| Family / Future | 20% |
-| Desired qualities | 15% |
-| Lifestyle | 10% |
-| Interests | 10% |
-| Communication / Affection | 5% |
-| Profession | 0% |
+|---|---:|
+| **Relationship Intentions** | 20% |
+| **Values** | 20% |
+| **Family / Future** | 20% |
+| **Desired Qualities** | 15% |
+| **Lifestyle** | 10% |
+| **Interests** | 10% |
+| **Communication / Affection** | 5% |
+| **Profession** | 0% |
 
-Profession may be retained as profile information but does not influence compatibility.
+### Important Rules
 
-Age is used only for **event eligibility** and is not a compatibility score.
+- **Age** is used only for event eligibility.
+- **Profession** is retained as profile information but contributes **0%** to compatibility.
+- Missing soft answers reduce **coverage**, not compatibility.
+- Known disagreement may legitimately produce a low or zero score.
+- Missing information is never silently interpreted as a bad match.
+- The scoring model introduces no hidden demographic preferences.
 
 ---
 
-## Matching Architecture
+## 🔄 Directional & Mutual Compatibility
 
-The engine evaluates compatibility in both directions:
+Compatibility is evaluated separately in both directions:
 
 ```text
 Participant A → Participant B
 Participant B → Participant A
 ```
 
-Directional scores are combined into a mutual compatibility score using the existing harmonic scoring model.
+This is especially important for signals such as desired partner qualities.
 
-The system also tracks **coverage separately from compatibility**.
+The two directional results are then combined into a mutual compatibility score using the existing harmonic scoring model.
 
-This distinction is important:
-
-```text
-Missing answer ≠ bad match
-```
-
-Missing soft evidence reduces coverage.
-
-A known disagreement can legitimately produce a low or zero compatibility score.
+This prevents one strongly positive direction from completely hiding a weak opposite direction.
 
 ---
 
-## Real Questionnaire Support
+## 🇧🇬 Bulgarian Questionnaire Support
 
 The production questionnaire is completed in Bulgarian.
 
-Structured Bulgarian-led Tally labels are normalized into stable internal canonical tokens.
+Structured Tally choices are normalized into stable internal tokens.
 
 Example:
 
@@ -112,37 +128,15 @@ Example:
 → serious
 ```
 
-Canonical tokens are internal implementation identifiers only. Participants are never expected to provide English-only matching values.
+Participants are never expected to enter internal English identifiers.
 
-Free-text fields remain Bulgarian and are not semantically interpreted.
-
----
-
-## Questionnaire Boundary
-
-The real questionnaire contains 21 fields.
-
-The system separates them into:
-
-- identity / operational data;
-- structural matching data;
-- profile-only information;
-- currently scoreable compatibility signals;
-- intentionally unavailable signals awaiting an approved business contract.
-
-Personally identifiable information such as:
-
-- name;
-- email;
-- social handle;
-
-does **not** enter compatibility scoring.
+Bulgarian free-text fields remain free text and are not automatically translated, classified or semantically interpreted.
 
 ---
 
-## Questionnaire → Matching Adapter
+## 🔌 Questionnaire → Matching Adapter
 
-The adapter converts the normalized real questionnaire into the existing Phase 1 matching input.
+The adapter provides the boundary between the real questionnaire and the Phase 1 matching engine.
 
 ```text
 NormalizedRealQuestionnaire
@@ -152,17 +146,19 @@ Questionnaire Matching Adapter
 RawParticipantInput
 ```
 
-The adapter:
+The adapter currently handles:
 
-- maps participant gender and age;
-- receives event-policy accepted genders from the caller;
-- keeps profession at 0% scoring weight;
-- preserves missing soft evidence correctly;
-- excludes PII;
-- does not run matching itself;
-- does not infer unsupported preferences.
+- participant gender;
+- event-eligibility age;
+- caller-provided event policy;
+- profession as a zero-weight signal;
+- missing soft evidence;
+- safe Desired Qualities mapping;
+- privacy-safe diagnostics.
 
-A dedicated safe configuration is available for the real questionnaire:
+It intentionally excludes participant identity information from matching evidence.
+
+The real-questionnaire adapter uses its own deterministic safe configuration:
 
 ```text
 phase1-real-v1-safe-v1
@@ -170,285 +166,205 @@ phase1-real-v1-safe-v1
 
 ---
 
-## Desired Qualities Safety
+## 🎯 Desired Qualities
 
-Q13 asks which qualities a participant wants in a partner.
+Q13 describes what a participant wants in a partner.
 
-Q17 asks which qualities describe the participant.
+Q17 describes qualities the participant associates with themselves.
 
 The currently shared deterministic vocabulary is:
 
-- `ambitious`
-- `calm`
-- `caring`
-- `confident`
-- `good_looking`
-- `good_person`
-- `intelligent`
-- `mysterious`
+```text
+ambitious
+calm
+caring
+confident
+good_looking
+good_person
+intelligent
+mysterious
+```
 
-Two concepts intentionally remain distinct:
+The system intentionally keeps these concepts separate:
 
 ```text
 Q13: sense_of_humor
 Q17: fun
 ```
 
-They are **not treated as equivalent**.
+They are **not assumed to mean the same thing**.
 
-If Q13 includes an unsupported desired quality such as `sense_of_humor`, the entire Desired Qualities direction becomes unavailable instead of silently shrinking the denominator and inflating compatibility.
-
----
-
-## Approved Real-Questionnaire Scoring Contract
-
-The approved v1 scoring contract defines how the remaining real questionnaire signals will be implemented.
-
-### Relationship Intentions — Q10
-
-Symmetric compatibility matrix:
-
-| | Serious | Casual / Flirt | Not sure |
-| --- | ---: | ---: | ---: |
-| **Serious** | 100 | 0 | 50 |
-| **Casual / Flirt** | 0 | 100 | 50 |
-| **Not sure** | 50 | 50 | 60 |
-
-A score of `0` is a severe **soft disagreement**, not an automatic exclusion.
+If a desired quality cannot be represented safely on the candidate side, the engine does not silently remove it and inflate the compatibility score.
 
 ---
 
-### Relationship Values — Q12
+## 📐 Approved Real Questionnaire Scoring Contract
 
-Values use symmetric **Sørensen–Dice exact-token overlap**:
+A dedicated business contract defines the next scoring expansion for real questionnaire data.
+
+The approved v1 contract includes:
+
+- Q10 Relationship Intentions compatibility matrix
+- Q12 symmetric Sørensen–Dice Values overlap
+- Q14 Social Style compatibility
+- Q19 Perfect Date compatibility
+- Q20 Holiday Preference compatibility
+- Q15 Children Plan compatibility
+- Q21 Marriage View compatibility
+- proportional Lifestyle coverage
+- proportional Family / Future coverage
+
+Detailed matrices and business rules are documented in:
+
+**[`docs/real-questionnaire-scoring-contract.md`](docs/real-questionnaire-scoring-contract.md)**
+
+The scoring contract is documented separately so business rules remain auditable and versionable instead of being hidden inside implementation code.
+
+---
+
+## 🏗️ Architecture
+
+The project follows a layered architecture with clear boundaries between external data, normalization and scoring.
+
+### Questionnaire Layer
+
+Responsible for:
+
+- validating raw questionnaire data;
+- Bulgarian production-label normalization;
+- canonical token generation;
+- deterministic diagnostics;
+- keeping identity/profile/matching signals separate.
+
+### Questionnaire Matching Adapter
+
+Responsible for:
+
+- converting normalized questionnaire data into the matching-engine input contract;
+- enforcing safe missing-state behavior;
+- separating PII from compatibility data;
+- mapping only approved matching signals.
+
+### Matching Engine
+
+Responsible for:
+
+- participant validation;
+- structural candidate generation;
+- event eligibility;
+- hard constraints;
+- directional compatibility scoring;
+- scoring coverage;
+- harmonic mutual compatibility;
+- deterministic ranking;
+- reason codes and metadata.
+
+### Future Integration Layer
+
+Will handle:
+
+- Google Sheets row parsing;
+- event imports;
+- organizer workflow;
+- production event execution.
+
+---
+
+## 🧰 Technology Stack
 
 ```text
-score = 2 × shared values / total selected values
+Application:
+├── TypeScript
+├── Next.js
+└── Node.js / npm
+
+Matching:
+├── Deterministic rule-based scoring
+├── Integer basis points
+├── Directional compatibility
+├── Harmonic mutual scoring
+├── Coverage tracking
+└── Explicit configuration & matrices
+
+Questionnaire:
+├── Bulgarian production normalization
+├── Canonical token mapping
+├── Questionnaire → Matching adapter
+└── Privacy-safe diagnostics
+
+Quality:
+├── Synthetic automated tests
+├── TypeScript type checking
+├── ESLint
+├── Production build verification
+└── Git diff validation
 ```
 
-Examples:
-
-| Situation | Score |
-| --- | ---: |
-| Same 3 values | 100% |
-| Both choose 3, share 2 | 66.67% |
-| Both choose 3, share 1 | 33.33% |
-| No overlap | 0% |
-| 1 vs 3, shared value | 50% |
-| 2 vs 3, both smaller-set values shared | 80% |
-
-No synonym or semantic similarity is inferred.
-
 ---
 
-## Lifestyle
-
-Lifestyle remains **10%** of the overall model.
-
-Internal structure:
-
-| Signal | Lifestyle share |
-| --- | ---: |
-| Q14 Social style | 40% |
-| Q19 Perfect date | 30% |
-| Q20 Holiday preference | 30% |
-
-### Social Style — Q14
-
-| | Extrovert | Middle | Introvert |
-| --- | ---: | ---: | ---: |
-| **Extrovert** | 100 | 80 | 65 |
-| **Middle** | 80 | 100 | 80 |
-| **Introvert** | 65 | 80 | 100 |
-
-### Perfect Date — Q19
-
-- Same answer: **100**
-- Different valid answer: **65**
-
-### Holiday Preference — Q20
-
-- Same answer: **100**
-- Different valid answer: **65**
-
-Missing Lifestyle subquestions reduce Lifestyle coverage proportionally instead of being scored as incompatibility.
-
----
-
-## Family / Future
-
-Family / Future remains **20%** of the overall model.
-
-Internal structure:
-
-| Signal | Family / Future share |
-| --- | ---: |
-| Q15 Children plan | 70% |
-| Q21 Marriage view | 30% |
-
-### Children Plan — Q15
-
-| | Within 3 years | Someday | Not sure | Do not want |
-| --- | ---: | ---: | ---: | ---: |
-| **Within 3 years** | 100 | 45 | 35 | 0 |
-| **Someday** | 45 | 100 | 65 | 10 |
-| **Not sure** | 35 | 65 | 70 | 40 |
-| **Do not want** | 0 | 10 | 40 | 100 |
-
-These are soft compatibility scores.
-
-Even major disagreement does not automatically exclude a pair.
-
-### Marriage View — Q21
-
-| | Want marriage | Open to marriage | Marriage not necessary |
-| --- | ---: | ---: | ---: |
-| **Want marriage** | 100 | 90 | 60 |
-| **Open to marriage** | 90 | 100 | 80 |
-| **Marriage not necessary** | 60 | 80 | 100 |
-
-`Marriage not necessary` is not interpreted as refusal to marry.
-
----
-
-## Communication / Affection
-
-Q16 asks how a participant **expresses affection**.
-
-It does not ask how they prefer to **receive affection**.
-
-For this reason, Communication / Affection remains intentionally unscored in v1.
+## 📁 Project Structure
 
 ```text
-Q16 → score: null
-Q16 → coverage: 0
-```
-
-The existing 5% weight is not redistributed.
-
----
-
-## Current Maximum Coverage
-
-Two dimensions remain intentionally unavailable:
-
-- Interests — 10%
-- Communication / Affection — 5%
-
-Therefore the current questionnaire can provide a maximum of:
-
-```text
-85% aggregate scoring coverage
-```
-
-This is expected behavior, not an error.
-
-The missing 15% is not redistributed to other dimensions.
-
----
-
-## Hard Constraints
-
-The v1 scoring contract introduces **no new hard constraints**.
-
-Examples:
-
-```text
-Serious relationship ↔ Casual / Flirt
-→ compatibility score 0
-→ NOT automatic exclusion
-```
-
-```text
-Wants children soon ↔ Does not want children
-→ compatibility score 0
-→ NOT automatic exclusion
-```
-
-Future hard constraints require a separate explicit business and implementation decision.
-
----
-
-## Explainability
-
-Organizer-facing reason categories include:
-
-### Relationship
-
-- `RELATIONSHIP_INTENT_SAME`
-- `RELATIONSHIP_INTENT_UNCERTAIN`
-- `RELATIONSHIP_INTENT_CONFLICT`
-
-### Values
-
-- `VALUES_ALL_SHARED`
-- `VALUES_PARTIALLY_SHARED`
-- `VALUES_NONE_SHARED`
-
-### Lifestyle
-
-- `SOCIAL_STYLE_SAME`
-- `SOCIAL_STYLE_MIDDLE_DIFFERENCE`
-- `SOCIAL_STYLE_DIFFERENT`
-- `DATE_STYLE_SAME`
-- `DATE_STYLE_DIFFERENT`
-- `HOLIDAY_STYLE_SAME`
-- `HOLIDAY_STYLE_DIFFERENT`
-
-### Family / Future
-
-- `CHILDREN_PLAN_ALIGNED`
-- `CHILDREN_PLAN_TIMING_DIFFERENCE`
-- `CHILDREN_PLAN_UNCERTAIN`
-- `CHILDREN_PLAN_MAJOR_DIFFERENCE`
-- `MARRIAGE_VIEW_SAME`
-- `MARRIAGE_VIEW_DIFFERENT`
-
-These explanations are intended for organizers and are not psychological judgments about participants.
-
----
-
-## Privacy
-
-The repository must contain:
-
-- no real participant data;
-- no production credentials;
-- no private questionnaire exports;
-- no Google API secrets;
-- no personally identifiable test fixtures.
-
-Tests use synthetic participant data only.
-
-PII is intentionally separated from compatibility scoring.
-
----
-
-## Project Structure
-
-```text
-src/lib/
-├── questionnaire/
-│   ├── normalization.ts
-│   ├── tokens.ts
-│   └── types.ts
+singles-of-sofia-match/
+├── src/
+│   └── lib/
+│       ├── questionnaire/
+│       │   ├── normalization.ts
+│       │   ├── tokens.ts
+│       │   ├── types.ts
+│       │   └── __tests__/
+│       │
+│       ├── questionnaire-matching-adapter/
+│       │   ├── adapter.ts
+│       │   ├── config.ts
+│       │   ├── index.ts
+│       │   └── __tests__/
+│       │
+│       └── matching/
+│           ├── scoring
+│           ├── normalization
+│           ├── constraints
+│           ├── configuration
+│           └── tests
 │
-├── questionnaire-matching-adapter/
-│   ├── adapter.ts
-│   ├── config.ts
-│   └── index.ts
+├── docs/
+│   ├── questionnaire-mapping.md
+│   └── real-questionnaire-scoring-contract.md
 │
-└── matching/
-    └── Phase 1 deterministic matching engine
-
-docs/
-├── questionnaire-mapping.md
-└── real-questionnaire-scoring-contract.md
+├── package.json
+├── AGENTS.md
+└── README.md
 ```
 
 ---
 
-## Verification
+## 🧪 Testing & Verification
+
+The project currently has dedicated test coverage for:
+
+- questionnaire normalization;
+- Bulgarian production labels;
+- malformed questionnaire inputs;
+- matching adapter behavior;
+- PII exclusion;
+- missing evidence;
+- structural validation;
+- event eligibility;
+- compatibility scoring;
+- coverage calculations;
+- deterministic ordering;
+- matching edge cases;
+- integration between questionnaire normalization, adapter and scoring.
+
+Latest verified baseline:
+
+```text
+Questionnaire tests: 264
+Adapter tests:       23
+Matching tests:      64
+--------------------------------
+Total:              351 passing
+```
 
 Run the full verification suite:
 
@@ -458,117 +374,158 @@ npm test
 npm run typecheck
 npm run lint
 npm run build
-```
-
-Additional repository check:
-
-```bash
 git diff --check
 ```
 
 ---
 
-## Current Test Coverage
+## 🚀 Local Development
 
-The project currently includes dedicated test suites for:
+### Prerequisites
 
-- questionnaire normalization;
-- Bulgarian production labels;
-- questionnaire → matching adapter;
-- structural validation;
-- matching normalization;
-- scoring;
-- coverage;
-- deterministic behavior;
-- edge cases.
+- **Node.js**
+- **npm**
+- **Git**
 
-The latest verified development baseline contains **351 passing tests** before implementation of the newly approved scoring contract.
+### Clone the Repository
 
----
+```bash
+git clone https://github.com/s-badev/singles-of-sofia-match.git
+cd singles-of-sofia-match
+```
 
-## Current Status
+### Install Dependencies
 
-### Completed
+```bash
+npm install
+```
 
-- Deterministic Phase 1 matching engine
-- Woman × Man structural candidate generation
-- Event-age eligibility
-- Directional compatibility scoring
-- Mutual harmonic score
-- Coverage tracking
-- Deterministic ranking and tie-breaking
-- Synthetic test suite
-- Real questionnaire normalization
-- Bulgarian production-label boundary
-- Questionnaire → matching adapter
-- Safe `real-v1` matching configuration
-- Approved real-questionnaire scoring contract
+### Run Development Environment
 
-### In Progress / Next
+```bash
+npm run dev
+```
 
-- Implementation of the approved Q10/Q12/Lifestyle/Family scoring contract
-- Google Sheets ingestion boundary
-- Organizer-facing matching workflow
+### Run Tests
 
-### Later
+```bash
+npm test
+```
 
-- Google Sheets API/client integration
-- Organizer dashboard
-- Structured Interests contract
-- Communication receiving-preference contract
-- Production event workflow
-- Further scoring calibration based on organizer feedback
+### Production Verification
 
----
-
-## Documentation
-
-Detailed project contracts are available in:
-
-- [`docs/questionnaire-mapping.md`](docs/questionnaire-mapping.md)
-- [`docs/real-questionnaire-scoring-contract.md`](docs/real-questionnaire-scoring-contract.md)
-
-These documents are the authoritative source for the production questionnaire mapping and approved real-questionnaire scoring semantics.
-
----
-
-## Technology
-
-- TypeScript
-- Deterministic rule-based matching
-- Integer basis-point scoring
-- Explicit configuration and compatibility matrices
-- Synthetic automated tests
-- Privacy-aware questionnaire boundaries
-
-No AI model is used to decide participant compatibility.
-
----
-
-## Roadmap
-
-```text
-Questionnaire Normalization        ✅
-        ↓
-Bulgarian Production Boundary      ✅
-        ↓
-Questionnaire → Matching Adapter    ✅
-        ↓
-Real Scoring Contract              ✅
-        ↓
-Scoring Contract Implementation    ⏳
-        ↓
-Google Sheets Ingestion            ⏳
-        ↓
-Organizer Workflow / Dashboard     ⏳
-        ↓
-Production Event Use               ⏳
+```bash
+npm run typecheck
+npm run lint
+npm run build
 ```
 
 ---
 
-## About
+## 🔐 Privacy & Data Safety
 
-**Singles of Sofia Match** is an internal matchmaking system being developed for real Singles of Sofia events.
+This repository must not contain real participant data.
 
-The goal is not to automate human relationships, but to give organizers a consistent, transparent, and auditable tool for identifying potentially compatible participants from structured questionnaire data.
+Development uses synthetic fixtures only.
+
+The following participant information is explicitly separated from compatibility scoring:
+
+```text
+Name
+Email
+Instagram / Facebook
+```
+
+The project must also contain no:
+
+- Google credentials;
+- API secrets;
+- private Sheets exports;
+- production participant datasets;
+- screenshots containing participant PII.
+
+---
+
+## 📚 Documentation
+
+### Questionnaire Mapping
+
+[`docs/questionnaire-mapping.md`](docs/questionnaire-mapping.md)
+
+Defines:
+
+- the 21-field real questionnaire;
+- Bulgarian production labels;
+- canonical internal tokens;
+- normalization behavior;
+- adapter readiness;
+- unresolved questionnaire boundaries.
+
+### Real Questionnaire Scoring Contract
+
+[`docs/real-questionnaire-scoring-contract.md`](docs/real-questionnaire-scoring-contract.md)
+
+Defines:
+
+- approved v1 compatibility matrices;
+- Values scoring;
+- Lifestyle subweights;
+- Family / Future subweights;
+- coverage behavior;
+- explainability rules;
+- deferred scoring decisions.
+
+---
+
+## 🗺️ Roadmap
+
+### ✅ Completed
+
+- Deterministic Phase 1 matching engine
+- Structural Woman × Man candidate generation
+- Event age eligibility
+- Directional compatibility scoring
+- Harmonic mutual score
+- Coverage tracking
+- Deterministic ranking and tie-breaking
+- Bulgarian questionnaire normalization
+- Exact production Tally label support
+- Questionnaire → Matching adapter
+- Safe `real-v1` configuration
+- Approved real-questionnaire scoring contract
+- 351-test verified baseline
+
+### 🔄 In Progress
+
+- Real questionnaire scoring-contract implementation
+- Google Sheets ingestion contract
+
+### 📌 Planned
+
+- Google Sheets API/client integration
+- Organizer dashboard
+- Event import workflow
+- Match review interface
+- Exportable organizer results
+- Structured Interests contract
+- Communication receiving-preference contract
+- Production deployment
+
+---
+
+## 🎯 Project Goal
+
+The goal of Singles of Sofia Match is not to automate human relationships.
+
+It is to provide event organizers with a **consistent, explainable and auditable decision-support tool** for identifying potentially compatible participants from structured questionnaire data.
+
+The system deliberately favors transparent rules over opaque recommendations.
+
+---
+
+## 👤 Author
+
+**Stefan Badev**
+
+- GitHub: [s-badev](https://github.com/s-badev)
+- Project: **Singles of Sofia Match**
