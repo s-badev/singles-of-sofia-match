@@ -2,7 +2,7 @@
 
 ## 1. Purpose and scope
 
-This document specifies how the 21 fields in the current Singles of Sofia questionnaire relate to the deterministic Phase 1 pre-event matching domain. It is a mapping specification, not a runtime adapter or an approved scoring configuration.
+This document specifies how the 21 fields in the current Singles of Sofia questionnaire relate to the deterministic Phase 1 pre-event matching domain. The standalone `src/lib/questionnaire-matching-adapter/` implements only the safe subset described below; this document does not approve the unresolved scoring contracts.
 
 The specification has three goals:
 
@@ -62,9 +62,9 @@ Those PII and free-text profile fields must remain outside:
 - participant-facing scoring evidence and explanations; and
 - fixtures or examples containing real participant data.
 
-An adapter should pass only the canonical matching fields required by the engine. Operational/profile records may reference the same participant ID but should remain logically separated from the scoreable questionnaire payload.
+The adapter uses a caller-supplied opaque participant ID and excludes Q1-Q3, Q7, and Q9 raw text from matching input, diagnostics, and hashes. Operational/profile records may reference the same participant ID but remain separate from the scoreable questionnaire payload. It copies `questionnaireVersion` from the questionnaire module's `REAL_QUESTIONNAIRE_SCHEMA_VERSION`, not from caller input.
 
-Profession is a separate zero-weight boundary case. It is not classified as PII by this specification. The standalone `real-v1` questionnaire contract stores Q8 as `profile.profession`. A future adapter may map that value to the existing Phase 1 matching-domain field `answers.profession`, which may be present in matching-domain input, serialization, and the run input hash. Nevertheless, its configured weight is fixed at zero: it contributes no compatibility points or effective matching weight and must not affect either directional score, the mutual pair outcome, ranking, or scoring.
+Profession is a separate zero-weight boundary case. It is not classified as PII by this specification. The standalone `real-v1` questionnaire contract stores Q8 as `profile.profession`; the adapter passes a present value unchanged to the raw matching-domain `answers.profession` field, or emits `{ state: "missing" }` when absent. The existing matching normalizer subsequently canonicalizes that string, so exact Bulgarian formatting remains in the questionnaire/profile representation, not necessarily in the engine's normalized representation. Profession may be present in matching-domain input, serialization, and the run input hash. Nevertheless, its configured weight is fixed at zero: it contributes no compatibility points or effective matching weight and must not affect either directional score, the mutual pair outcome, ranking, or scoring.
 
 ## 3. Full questionnaire mapping
 
@@ -81,7 +81,7 @@ Profession is a separate zero-weight boundary case. It is not classified as PII 
 | 5 | Age | Required number | `participant.age` | EVENT_ELIGIBILITY | None | No | Yes - event age band | No | 0% | Solely event eligibility; no compatibility, directional coverage, aggregate coverage, denominator, ranking, tie-breaking, or age-gap influence. |
 | 6 | Height | Required number (cm) | `profile.heightCm` | PROFILE | None | No | No | No | 0% | No desired-height question exists; do not infer one or create a height rule. |
 | 7 | Describe yourself in three words | Free text | `profile.threeWordDescriptionRaw` | PROFILE | None | No | No | No | 0% | Preserve trimmed Bulgarian text only. Do not translate, enforce exactly three words, or infer traits. |
-| 8 | Profession / What do you do for a living? | Free text; requiredness unresolved for real-v1 normalization | `profile.profession` | PROFILE / ZERO-WEIGHT MATCHING FIELD | Profession | No | No | No | 0% fixed | Preserve trimmed Bulgarian profession text without translation or classification. A future adapter may map this to matching-domain `answers.profession`; that field may remain in engine input, serialization, and run input hashing, but contributes no compatibility points, effective weight, pair outcome, ranking, or scoring influence. |
+| 8 | Profession / What do you do for a living? | Free text; requiredness unresolved for real-v1 normalization | `profile.profession` | PROFILE / ZERO-WEIGHT MATCHING FIELD | Profession | No | No | No | 0% fixed | Preserve trimmed Bulgarian profession text without translation or classification. The adapter maps this to raw matching-domain `answers.profession`; that field may remain in engine input, serialization, and run input hashing, but contributes no compatibility points, effective weight, pair outcome, ranking, or scoring influence. |
 | 9 | Hobbies / interests | Free text | `profile.hobbiesRaw` | FUTURE_SIGNAL | Interests | Not with current data | No | No | 10% dimension remains configured; 0% usable coverage | Preserve trimmed Bulgarian text but do not derive tags, translate it, or search it for English keywords. Production treatment requires an approved deterministic Bulgarian taxonomy or continued non-scoring. |
 | 10 | Relationship type / intention | Single-select; requiredness unresolved for real-v1 normalization | `answers.relationshipIntent` | MATCHING_SIGNAL | Relationship intentions | Matrix-capable, but no explicit partner preference | No | Pending approval | 20% | Canonicalization is safe. Scoring requires an approved, versioned matrix; do not reuse synthetic percentages. |
 | 11 | Importance of shared interests | Integer scale; `real-v1` ingests 0-10 while the reported 0-10 / 1-10 product inconsistency remains unresolved | `answers.sharedInterestsImportance` | FUTURE_SIGNAL | Interests | Potentially, if later used as subject-specific strength | No | No | No modifier approved; base dimension remains 10% | Preserve 0 and emit `Q11_ZERO_RANGE_AMBIGUITY`; assign it no scoring meaning. Store separately from interest content. Dynamic weighting would extend the fixed-weight contract and requires approval. |
@@ -239,9 +239,11 @@ vs
 A.selfDescribedQualities (Q17)
 ```
 
-The proposed deterministic comparison is exact-token overlap. Q13 selections have equal priority because the form records no order. Only the eight directly shared tokens listed above can match. `sense_of_humor` and `fun` do not match.
+The implemented adapter uses exact-token overlap with equal Q13 importance `1` because the form records no order. Only the eight directly shared tokens listed above can match. `sense_of_humor` and `fun` do not match. Any Q13 answer containing `sense_of_humor`, alone or mixed with shared tokens, becomes entirely missing for that participant's Desired Qualities direction, with one privacy-safe adapter warning. Silently dropping only that desired token would shrink the scorer's subject denominator and falsely allow full dimension coverage. Q17 `fun` is omitted while other shared self-qualities remain; Q17 containing only `fun` becomes missing with a warning.
 
 If A's Q13 is missing, A -> B has no Desired Qualities score and loses coverage. If B's Q17 is missing, A -> B has the same result because the candidate-side evidence is absent. Neither condition fabricates an answer or automatically removes the pair. The reverse B -> A direction is evaluated independently from B's Q13 and A's Q17.
+
+The adapter emits explicit missing self/preference states for Relationship Intent and Family Plan, `{ state: "missing" }` for Values and Interests, and empty objects for Lifestyle and Communication. Empty or unsupported Q13/Q17 answers become missing, not answered-empty. Q9-Q12, Q14-Q16, and Q18-Q21 may contain valid normalized answers without generating routine participant-level adapter warnings; their unapproved matching semantics remain the organizer and engine-contract decisions below. The adapter does not run matching.
 
 ### Values: questionnaire semantics and current scorer behavior
 
@@ -383,7 +385,7 @@ The original 16 organizer decisions above remain unchanged and unresolved. In ad
 ### SAFE TO IMPLEMENT NOW
 
 - Normalize the exact verified Bulgarian-led production labels in section 4 to their existing canonical tokens. Retain the English-only labels solely as explicit legacy compatibility aliases.
-- Create a questionnaire adapter boundary that separates operational/profile data from canonical matching data, using only synthetic test data when implementation begins.
+- Use the standalone questionnaire adapter to separate operational/profile data from canonical matching data. Its dedicated safe `real-v1` config retains existing weights and versions, uses only the eight shared Q13/Q17 qualities, and leaves unapproved dimensions missing with zero coverage. Its distinct config ID does not change existing default configs.
 - Canonicalize Q4 gender and apply Q5 age only to event-level eligibility. Populate `acceptedGenders` only as the documented event-policy compatibility bridge.
 - Preserve Q1-Q3 and Q6-Q7 plus Q9 as operational/profile data without compatibility influence. Keep Q8 Profession represented as the current engine permits, but fixed at zero effective weight with no score, pair-outcome, or ranking influence.
 - Canonicalize Q10 now, but do not score it until its real matrix is approved.
@@ -415,8 +417,8 @@ Production scoring must not substitute the synthetic Phase 1 matrices or invent 
 
 This specification does not:
 
-- implement a questionnaire-to-matching adapter or a Tally/Google Sheets ingestion parser;
-- change canonical tokens, normalized questionnaire types, versions, matrices, scoring configuration, or dimension weights;
+- implement a Tally/Google Sheets ingestion parser or expand the adapter beyond its safe mappings;
+- change canonical tokens, normalized questionnaire types, existing versions, existing matrices/configurations, or dimension weights;
 - add Google Sheets, Tally API, Supabase, UI, authentication, organizer workflows, notifications, or contact sharing;
 - add live choices, mutual-choice logic, recommendation categories, finalization, or any other Phase 2 behavior;
 - translate Bulgarian free text or use stemming, fuzzy matching, English keyword lookup, AI, LLMs, embeddings, or inferred semantic traits;
