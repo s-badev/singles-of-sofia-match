@@ -28,7 +28,7 @@ Read both docs before changing either module.
 3. **Age = event eligibility only.** Never a score, coverage, ranking or tie-break input.
 4. **Profession weight stays 0.**
 5. **Do not invent compatibility matrices, subweights or scoring formulas.** Anything listed in `docs/questionnaire-mapping.md` section 9 is an organizer decision. If a task needs one, stop and ask.
-6. **Missing answers lower coverage; they are never scored as 0 and never guessed.**
+6. **Missing soft matching answers lower coverage; they are never scored as 0 and never guessed. Missing required structural or hard-constraint inputs may invalidate or exclude a participant according to the matching-engine contract.**
 7. **Determinism.** No `Date.now()`, `Math.random()`, locale-dependent sorting or unordered iteration in engine logic. Use code-unit string comparison.
 8. Scores and coverage are integer basis points (0–10,000).
 9. **Production questionnaire input is Bulgarian.** Internal canonical tokens may use English snake_case identifiers, but never assume participants submit English labels or English free text.
