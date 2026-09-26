@@ -10,7 +10,9 @@ The specification has three goals:
 2. Identify the signals that the current engine can represent deterministically.
 3. Make every product decision and engine-contract gap explicit before production mapping begins.
 
-The questionnaire labels and option lists supplied for this specification are treated as authoritative. All examples are synthetic. No real participant data belongs in source control, documentation examples, test fixtures, logs, or participant-facing explanations.
+The Bulgarian-led bilingual option texts in the production Tally form are the authoritative structured inputs for `real-v1`. Normalization trims outer whitespace, applies Unicode NFKC, and then performs an exact case-sensitive lookup. Existing English-only labels remain explicit legacy compatibility aliases; they are not values participants are expected to submit. No spelling correction, translation, case folding, fuzzy matching, or inferred alias is permitted.
+
+Google Sheets serialization is a separate future ingestion boundary. A future parser will convert Sheet headers, cells, and multi-select serialization into `RawRealQuestionnaireResponse` before `normalizeRealQuestionnaire()` runs; this document does not define or implement that parser. Its exact headers, values, delimiters, identifiers, whitespace, and emoji handling must first be verified with a sanitized synthetic Sheet row. All examples are synthetic. No real participant data belongs in source control, documentation examples, test fixtures, logs, or participant-facing explanations.
 
 ## 2. Current matching architecture assumptions
 
@@ -78,9 +80,9 @@ Profession is a separate zero-weight boundary case. It is not classified as PII 
 | 4 | Gender | Required single-select | `participant.gender` | STRUCTURAL | None | No | Yes - structural pool eligibility | No | 0% | Generates Woman x Man candidates. `acceptedGenders` is supplied only as an event-policy bridge, never as a questionnaire-derived preference. |
 | 5 | Age | Required number | `participant.age` | EVENT_ELIGIBILITY | None | No | Yes - event age band | No | 0% | Solely event eligibility; no compatibility, directional coverage, aggregate coverage, denominator, ranking, tie-breaking, or age-gap influence. |
 | 6 | Height | Required number (cm) | `profile.heightCm` | PROFILE | None | No | No | No | 0% | No desired-height question exists; do not infer one or create a height rule. |
-| 7 | Describe yourself in three words | Free text | `profile.threeWordDescriptionRaw` | PROFILE | None | No | No | No | 0% | Store raw text only. Possible future semantic signal; no keyword, LLM, or embedding inference now. |
-| 8 | Profession / What do you do for a living? | Free text; requiredness unresolved for real-v1 normalization | `profile.profession` | PROFILE / ZERO-WEIGHT MATCHING FIELD | Profession | No | No | No | 0% fixed | A future adapter may map this to matching-domain `answers.profession`; that field may remain in engine input, serialization, and run input hashing, but contributes no compatibility points, effective weight, pair outcome, ranking, or scoring influence. |
-| 9 | Hobbies / interests | Free text | `profile.hobbiesRaw` | FUTURE_SIGNAL | Interests | Not with current data | No | No | 10% dimension remains configured; 0% usable coverage | Preserve raw text but do not derive tags or similarity. Production treatment requires organizer approval. |
+| 7 | Describe yourself in three words | Free text | `profile.threeWordDescriptionRaw` | PROFILE | None | No | No | No | 0% | Preserve trimmed Bulgarian text only. Do not translate, enforce exactly three words, or infer traits. |
+| 8 | Profession / What do you do for a living? | Free text; requiredness unresolved for real-v1 normalization | `profile.profession` | PROFILE / ZERO-WEIGHT MATCHING FIELD | Profession | No | No | No | 0% fixed | Preserve trimmed Bulgarian profession text without translation or classification. A future adapter may map this to matching-domain `answers.profession`; that field may remain in engine input, serialization, and run input hashing, but contributes no compatibility points, effective weight, pair outcome, ranking, or scoring influence. |
+| 9 | Hobbies / interests | Free text | `profile.hobbiesRaw` | FUTURE_SIGNAL | Interests | Not with current data | No | No | 10% dimension remains configured; 0% usable coverage | Preserve trimmed Bulgarian text but do not derive tags, translate it, or search it for English keywords. Production treatment requires an approved deterministic Bulgarian taxonomy or continued non-scoring. |
 | 10 | Relationship type / intention | Single-select; requiredness unresolved for real-v1 normalization | `answers.relationshipIntent` | MATCHING_SIGNAL | Relationship intentions | Matrix-capable, but no explicit partner preference | No | Pending approval | 20% | Canonicalization is safe. Scoring requires an approved, versioned matrix; do not reuse synthetic percentages. |
 | 11 | Importance of shared interests | Integer scale; `real-v1` ingests 0-10 while the reported 0-10 / 1-10 product inconsistency remains unresolved | `answers.sharedInterestsImportance` | FUTURE_SIGNAL | Interests | Potentially, if later used as subject-specific strength | No | No | No modifier approved; base dimension remains 10% | Preserve 0 and emit `Q11_ZERO_RANGE_AMBIGUITY`; assign it no scoring meaning. Store separately from interest content. Dynamic weighting would extend the fixed-weight contract and requires approval. |
 | 12 | Most important in a relationship | Unordered multi-select, up to 3 | `answers.relationshipValues` | MATCHING_SIGNAL | Values | No inherent questionnaire direction; current scorer can differ by direction | No | Canonicalize/store only; production scoring blocked | 20% | Equal-priority tokens are safe to map. Current subject-total normalization can create directional asymmetry, so the production scoring contract requires an explicit decision. |
@@ -96,126 +98,128 @@ Profession is a separate zero-weight boundary case. It is not classified as PII 
 
 ## 4. Canonical token tables
 
-Tokens are stable snake_case identifiers for exact questionnaire options. They do not imply compatibility scores or semantic equivalence beyond the source label.
+Tokens are stable snake_case identifiers for exact questionnaire options. They do not imply compatibility scores or semantic equivalence beyond the source label. The production labels below reproduce the verified Tally option text after outer trimming, including existing spelling, emojis, punctuation, slash placement, capitalization, and internal spacing. Escaped `\|` characters in these Markdown tables render as literal `|` characters; the TypeScript lookup keys contain no backslash.
+
+English-only entries are retained solely as legacy compatibility aliases. No standalone Bulgarian fragment, corrected spelling, removed emoji, or other variant is accepted unless it is explicitly listed.
 
 ### Structural gender
 
-| Real option | Canonical token |
-|---|---|
-| Man | `man` |
-| Woman | `woman` |
+| Authoritative production label | Legacy English alias | Canonical token |
+|---|---|---|
+| Мъж \| Men | Man | `man` |
+| Жена \| Women | Woman | `woman` |
 
 ### Q10 - relationship intention
 
-| Real option | Canonical token |
-|---|---|
-| Serious relationship | `serious` |
-| Casual / Flirt | `casual_flirt` |
-| I am not sure yet | `not_sure` |
+| Authoritative production label | Legacy English alias | Canonical token |
+|---|---|---|
+| Сериозна връзка \| Serious relationship 💕 | Serious relationship | `serious` |
+| По-неангажираща връзка \| Casual/ Flirt🙂 | Casual / Flirt | `casual_flirt` |
+| Все още не знам \| I am not sure yet | I am not sure yet | `not_sure` |
 
 ### Q12 - relationship values
 
-| Real option | Canonical token |
-|---|---|
-| Good communication | `good_communication` |
-| Trust | `trust` |
-| Fun together | `fun_together` |
-| Shared values and goals | `shared_values_and_goals` |
-| Attraction | `attraction` |
-| Support | `support` |
-| Independence | `independence` |
+| Authoritative production label | Legacy English alias | Canonical token |
+|---|---|---|
+| Добра комуникация \| Good communication | Good communication | `good_communication` |
+| Доверие \| Trust | Trust | `trust` |
+| Забавление \| Fun together | Fun together | `fun_together` |
+| Споделени ценности и цели \| Shared values and goals | Shared values and goals | `shared_values_and_goals` |
+| Привличане \| Attraction | Attraction | `attraction` |
+| Подкрепа \| Support | Support | `support` |
+| Свобода \| Independence | Independence | `independence` |
 
 ### Q13 - desired partner qualities
 
-| Real option | Canonical token |
-|---|---|
-| Good looking | `good_looking` |
-| Confidence | `confident` |
-| Intelligent | `intelligent` |
-| Has a sense of humor | `sense_of_humor` |
-| Is a good person | `good_person` |
-| Care | `caring` |
-| Ambition | `ambitious` |
-| Calm | `calm` |
-| Mysterious | `mysterious` |
+| Authoritative production label | Legacy English alias | Canonical token |
+|---|---|---|
+| Визия\|Добър външен вид | Good looking | `good_looking` |
+| Увереност\| Confidence | Confidence | `confident` |
+| Интелигентност\| Intelligent | Intelligent | `intelligent` |
+| Чуство за хумор \| Has a sense of humor | Has a sense of humor | `sense_of_humor` |
+| Доброта \| Is a good person | Is a good person | `good_person` |
+| Грижа \| Care | Care | `caring` |
+| Амбиция \| Ambition | Ambition | `ambitious` |
+| Спокойствие \| To be Calm | Calm | `calm` |
+| Мистерия/Загадачност \| Mysterious | Mysterious | `mysterious` |
 
 ### Q14 - social style
 
-| Real option | Canonical token |
-|---|---|
-| Extrovert | `extrovert` |
-| Introvert | `introvert` |
-| Something in the middle | `middle` |
+| Authoritative production label | Legacy English alias | Canonical token |
+|---|---|---|
+| Екстроверт \| Extrovert | Extrovert | `extrovert` |
+| Интроверт \| Introvert | Introvert | `introvert` |
+| Нещо средно между интроверт и екстроверт \| Something in the middle | Something in the middle | `middle` |
 
 ### Q15 - children plan
 
-| Real option | Canonical token |
-|---|---|
-| Within next 3 years | `within_3_years` |
-| Someday, but not soon | `someday_not_soon` |
-| Not sure | `not_sure` |
-| Don't want kids | `do_not_want` |
+| Authoritative production label | Legacy English alias | Canonical token |
+|---|---|---|
+| Искам деца в следващите 3 години \| Within the next 3 years | Within next 3 years | `within_3_years` |
+| Някой ден, но не скоро \| Someday, but not soon | Someday, but not soon | `someday_not_soon` |
+| Не съм сигурен \| Not sure | Not sure | `not_sure` |
+| Не искам \| Don’t want kids | Don't want kids; Don’t want kids | `do_not_want` |
 
 ### Q16 - affection expression
 
-| Real option | Canonical token |
-|---|---|
-| With words | `with_words` |
-| Physical touch | `physical_touch` |
-| With actions | `with_actions` |
-| Quality time | `quality_time` |
+| Authoritative production label | Legacy English alias | Canonical token |
+|---|---|---|
+| С думи \| With words | With words | `with_words` |
+| С докосване \| Physical touch | Physical touch | `physical_touch` |
+| С действия \| With actions | With actions | `with_actions` |
+| С време \| Quality time | Quality time | `quality_time` |
 
 ### Q17 - self-described qualities
 
-| Real option | Canonical token |
-|---|---|
-| Fun | `fun` |
-| Good person | `good_person` |
-| Confident | `confident` |
-| Caring | `caring` |
-| Good looking | `good_looking` |
-| Calm | `calm` |
-| Mysterious | `mysterious` |
-| Ambitious | `ambitious` |
-| Intelligent | `intelligent` |
+| Authoritative production label | Legacy English alias | Canonical token |
+|---|---|---|
+| Забавен\| Fun | Fun | `fun` |
+| Добър\| Good person | Good person | `good_person` |
+| Уверен\| Confident | Confident | `confident` |
+| Грижовен \| Caring | Caring | `caring` |
+| Хубавица/Хубавец \| Good looking | Good looking | `good_looking` |
+| Спокоен \| Calm | Calm | `calm` |
+| Загадъчен/Загадъчна\| Mysterious | Mysterious | `mysterious` |
+| Амбициозен | Ambitious | `ambitious` |
+| Интелигентен\| Intelligent | Intelligent | `intelligent` |
 
 The shared Q13/Q17 tokens are `good_looking`, `confident`, `intelligent`, `good_person`, `caring`, `ambitious`, `calm`, and `mysterious`. Q13 `sense_of_humor` and Q17 `fun` remain distinct unless organizers explicitly approve an equivalence later.
 
 ### Q18 - red flags
 
-| Real option | Canonical token |
-|---|---|
-| Lack of respect | `lack_of_respect` |
-| Lack of responsibility | `lack_of_responsibility` |
-| Lack of ambition | `lack_of_ambition` |
-| Jealousy / controlling | `jealousy_controlling` |
-| Messy | `messy` |
+| Authoritative production label | Legacy English alias | Canonical token |
+|---|---|---|
+| Не уважава мнението ми \| Lack of respect | Lack of respect | `lack_of_respect` |
+| Липса на отговорност \| Lack of responsibility | Lack of responsibility | `lack_of_responsibility` |
+| Липса на амбиция \| Lack of ambition | Lack of ambition | `lack_of_ambition` |
+| Ревност/контрол \| Jealousy/controlling | Jealousy / controlling | `jealousy_controlling` |
+| Неподреден\| Messy | Messy | `messy` |
 
 ### Q19 - date style
 
-| Real option | Canonical token |
-|---|---|
-| Cozy dinner & conversation in front of TV | `cozy_dinner_tv_conversation` |
-| Dinner at a restaurant | `restaurant_dinner` |
-| Going to a club together | `club_together` |
-| Cultural event | `cultural_event` |
+| Authoritative production label | Legacy English alias | Canonical token |
+|---|---|---|
+| Уютна вечер вкъщи пред телевизора \| Cozy dinner & conversation in front of the TV | Cozy dinner & conversation in front of TV | `cozy_dinner_tv_conversation` |
+| Вечеря на ресторант \| Dinner at a restaurant | Dinner at a restaurant | `restaurant_dinner` |
+| Излизане на клуб заедно \| Going to a club together | Going to a club together | `club_together` |
+| Културно мероприятие \| Cultural event | Cultural event | `cultural_event` |
 
 ### Q20 - holiday style
 
-| Real option | Canonical token |
-|---|---|
-| Relaxing on the beach | `relaxing_on_beach` |
-| Mountains / hiking | `mountains_hiking` |
-| Exploring cities | `exploring_cities` |
-| Staying home with family / friends | `home_with_family_friends` |
+| Authoritative production label | Legacy English alias | Canonical token |
+|---|---|---|
+| На плажа \| Relaxing on the beach | Relaxing on the beach | `relaxing_on_beach` |
+| В планината \| In the mountains / hiking | Mountains / hiking | `mountains_hiking` |
+| В градска среда \| Exploring cities | Exploring cities | `exploring_cities` |
+| У дома, с близки \| Staying home with family/friends | Staying home with family / friends | `home_with_family_friends` |
 
 ### Q21 - marriage view
 
-| Real option | Canonical token |
-|---|---|
-| Believe in it and want it | `want_marriage` |
-| Open to it if it happens | `open_to_marriage` |
-| Don't think it's necessary | `marriage_not_necessary` |
+| Authoritative production label | Legacy English alias | Canonical token |
+|---|---|---|
+| Вярвам в него и го искам \| I believe in it and want it | Believe in it and want it | `want_marriage` |
+| Отворен/а съм, ако се случи \| Open to it, if it happens | Open to it if it happens | `open_to_marriage` |
+| Не смятам, че е нужно \| Don’t think it’s necessary | Don't think it's necessary; Don’t think it’s necessary | `marriage_not_necessary` |
 
 ## 5. Directional scoring mappings
 
@@ -319,14 +323,14 @@ No internal Lifestyle split is approved. Equal weighting is not assumed. Each su
 
 ### Interest content versus interest importance
 
-Q9 provides interest content as raw free text. Q11 provides the participant's stated importance of shared interests. These are different data:
+Q9 provides Bulgarian interest content as raw free text. Q11 provides the participant's stated importance of shared interests. These are different data:
 
 - importance without structured content cannot establish what two people share; and
 - raw content cannot be compared deterministically without an approved vocabulary or semantic policy.
 
-For the conservative first release, Q9 and Q11 are preserved but do not produce an Interests score. The dimension has no scoreable input and therefore zero coverage; this is not a zero score or mismatch. The fixed 10% weight is not silently redistributed or dynamically modified in configuration.
+For the conservative first release, Q9 and Q11 are preserved but do not produce an Interests score. Bulgarian text such as `пътувания` remains profile text; it is not translated, stemmed, matched to an English word such as `travel`, or converted into a canonical interest. The dimension has no scoreable input and therefore zero coverage; this is not a zero score or mismatch. The fixed 10% weight is not silently redistributed or dynamically modified in configuration.
 
-The safest deterministic future path is to add structured interest categories to the form. Embedding-based comparison is a separate future option and is not approved here.
+The safest deterministic future path is to add structured interest categories or an explicitly approved Bulgarian canonicalization taxonomy. Neither that taxonomy nor semantic analysis is approved here.
 
 ### Communication / affection counterpart gap
 
@@ -345,7 +349,7 @@ The conservative recommendation is option 3. The configured 5% dimension weight 
 1. **Interests importance range:** `real-v1` ingestion accepts 0-10 and preserves 0 with a `Q11_ZERO_RANGE_AMBIGUITY` warning, but Q11 wording reportedly says 1-10 while the UI includes 0. The future product/form range and meaning of zero require organizer confirmation; normalization assigns zero no scoring meaning.
 2. **Desired qualities count:** Q13 reportedly says "choose 2" in its heading and "up to 3" in helper/UI text. The production maximum requires confirmation.
 3. **Self-described qualities count:** screenshots do not conclusively establish Q17's maximum. No maximum is specified here.
-4. **Hobbies/interests representation:** Q9 free text does not map to the structured deterministic Interests dimension. Organizers must choose structured categories, continued non-scoring, or a future semantic approach.
+4. **Hobbies/interests representation:** Bulgarian Q9 free text does not map to the structured deterministic Interests dimension. Organizers must choose structured categories, continued non-scoring, or a separately approved deterministic Bulgarian taxonomy.
 5. **Affection counterpart:** Q16 records expression but not preferred reception. Organizers must approve non-directional treatment or add the missing question.
 6. **Red-flag counterpart:** Q18 has no candidate-side factual answers. Hard exclusion requires redesigned questions that collect explicit, appropriate, and supportable facts; unrelated answers cannot substitute.
 
@@ -378,6 +382,7 @@ The original 16 organizer decisions above remain unchanged and unresolved. In ad
 
 ### SAFE TO IMPLEMENT NOW
 
+- Normalize the exact verified Bulgarian-led production labels in section 4 to their existing canonical tokens. Retain the English-only labels solely as explicit legacy compatibility aliases.
 - Create a questionnaire adapter boundary that separates operational/profile data from canonical matching data, using only synthetic test data when implementation begins.
 - Canonicalize Q4 gender and apply Q5 age only to event-level eligibility. Populate `acceptedGenders` only as the documented event-policy compatibility bridge.
 - Preserve Q1-Q3 and Q6-Q7 plus Q9 as operational/profile data without compatibility influence. Keep Q8 Profession represented as the current engine permits, but fixed at zero effective weight with no score, pair-outcome, or ranking influence.
@@ -403,18 +408,18 @@ Production scoring must not substitute the synthetic Phase 1 matrices or invent 
 - Add structured hobby/interest categories for deterministic overlap.
 - Add a preferred affection-reception question for genuine directional matching.
 - Add explicit, carefully designed candidate-side facts if organizers want supported red-flag constraints.
-- Consider semantic analysis of raw self-description or hobbies only in a separately approved future phase with privacy, explainability, evaluation, and versioning requirements.
+- Consider a deterministic Bulgarian interest taxonomy only in a separately approved future phase with privacy, explainability, evaluation, and versioning requirements.
 - Revisit gender and partner-preference architecture only as a separate product and engine-design task.
 
 ## 11. Explicit non-goals
 
 This specification does not:
 
-- implement a questionnaire adapter or modify runtime TypeScript;
-- change tests, fixtures, versions, catalogs, matrices, scoring configuration, or dimension weights;
-- add Google Sheets, Supabase, UI, authentication, organizer workflows, notifications, or contact sharing;
+- implement a questionnaire-to-matching adapter or a Tally/Google Sheets ingestion parser;
+- change canonical tokens, normalized questionnaire types, versions, matrices, scoring configuration, or dimension weights;
+- add Google Sheets, Tally API, Supabase, UI, authentication, organizer workflows, notifications, or contact sharing;
 - add live choices, mutual-choice logic, recommendation categories, finalization, or any other Phase 2 behavior;
-- use AI, LLMs, embeddings, keyword similarity, or inferred semantic traits;
+- translate Bulgarian free text or use stemming, fuzzy matching, English keyword lookup, AI, LLMs, embeddings, or inferred semantic traits;
 - infer preferred ages, desired heights, accepted genders, affection-reception preferences, negative traits, or unasked participant preferences;
 - assign unapproved matrix percentages, Family/Future subweights, or Lifestyle subweights; or
 - expose PII or raw free text in participant-facing matching explanations.
