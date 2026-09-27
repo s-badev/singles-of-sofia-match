@@ -4,9 +4,9 @@
 
 **Scope:** Real Singles of Sofia questionnaire, Phase 1 business scoring semantics.
 
-This document is the authoritative v1 business contract for the signals below. It does not itself change runtime behavior. The current `real-v1` adapter and matching engine remain unchanged until a later implementation branch applies this contract. In particular, the adapter currently leaves Q10, Q12, Q14, Q15, Q19, Q20, and Q21 unavailable to scoring; the approved rules below are an implementation target, not a description of scoring already running.
+This document remains the authoritative v1 business contract. Its rules are implemented in the explicit `real-v1-scoring` adapter/configuration path (`phase1-real-v1-scoring-v1`). Historical two-argument adapter calls and the default/safe matching configurations remain unchanged; selecting the new path is required to activate these scores. No external ingestion or organizer workflow is added.
 
-For these listed signals, this approval resolves the scoring decisions previously left open in `docs/questionnaire-mapping.md`; that document's other questionnaire, ingestion, and product gaps remain separate. Its text is not changed in this task.
+For these listed signals, this approval resolves the scoring decisions previously left open in `docs/questionnaire-mapping.md`; that document's other questionnaire, ingestion, and product gaps remain separate.
 
 ## 1. Existing model boundaries
 
@@ -56,7 +56,7 @@ For nonempty canonical sets A and B, approved v1 scoring is symmetric Sørensen�
 | One selects 1, other 3, shared one | 50% / 5,000 bps |
 | One selects 2, other 3, both smaller-set items shared | 80% / 8,000 bps |
 
-Only exact canonical-token equality counts. There are no synonyms, semantic similarity, directional containment, participant-specific weights, or Q11 weighting. If either answer is missing or empty, Values has a `null` score and zero coverage; two valid nonempty sets with no common token instead score zero with full coverage. A later implementation must replace the current Values scorer's subject-denominator, potentially asymmetric behavior with this symmetric contract. The questionnaire itself supplies no asymmetry.
+Only exact canonical-token equality counts. There are no synonyms, semantic similarity, directional containment, participant-specific weights, or Q11 weighting. If either answer is missing or empty, Values has a `null` score and zero coverage; two valid nonempty sets with no common token instead score zero with full coverage. The opt-in implementation uses this symmetric contract; the legacy synthetic/default Values scorer retains its subject-denominator, potentially asymmetric behavior. The questionnaire itself supplies no asymmetry.
 
 ## 4. Lifestyle — Q14, Q19, and Q20
 
@@ -109,7 +109,7 @@ A subquestion is available only when both participants have valid answers to it.
 | Q20 only | 30% |
 | None | 0%; score unavailable |
 
-Missing subquestions are excluded from the weighted mean, not scored as zero. Implementing this requires categorical Lifestyle subdimensions and proportional coverage rather than the current scale/range Lifestyle contract.
+Missing subquestions are excluded from the weighted mean, not scored as zero. The opt-in real-v1 path uses categorical Lifestyle subdimensions and proportional coverage; the legacy scale/range contract remains available for historical synthetic/default runs.
 
 ## 5. Family / Future — Q15 and Q21
 
@@ -149,7 +149,7 @@ Each subquestion is available only when both participants have valid answers. Th
 | Q21 only | 30% |
 | Neither | 0%; score unavailable |
 
-Missing answers reduce coverage; known low compatibility lowers score. Missing never becomes zero compatibility. Later implementation must extend the current single `familyPlan` engine answer into these two categorical subdimensions with proportional coverage.
+Missing answers reduce coverage; known low compatibility lowers score. Missing never becomes zero compatibility. The opt-in implementation adds separate categorical Family/Future subanswers with proportional coverage while preserving the legacy single `familyPlan` answer.
 
 ## 6. Q16 — Communication / Affection
 
@@ -157,7 +157,7 @@ The canonical answers are `with_words`, `physical_touch`, `with_actions`, and `q
 
 Communication / Affection therefore has a `null` score and zero coverage. Its existing 5% top-level weight is not redistributed, and no symmetric expression-similarity proxy is used. Future scoring needs an explicit receiving-preference signal or another separately approved contract.
 
-With Q9 Interests (10%) still lacking an approved structured Bulgarian taxonomy and Q16 (5%) unscored, the real questionnaire's maximum aggregate scoring coverage **after** Q10, Q12, Lifestyle, and Family / Future are implemented is 85%, assuming all their answers and reciprocal Desired Qualities evidence are available. This is expected, not a bug, and the unavailable 15% is not redistributed. It is not a claim that the current runtime already reaches 85%.
+With Q9 Interests (10%) still lacking an approved structured Bulgarian taxonomy and Q16 (5%) unscored, the opt-in real-v1 scoring path reaches at most 85% directional aggregate scoring coverage when all other answers and reciprocal Desired Qualities evidence are available. This is expected, not a bug, and the unavailable 15% is not redistributed. The historical safe path remains unchanged.
 
 ## 7. Directionality and explainability
 
@@ -183,7 +183,7 @@ Approved conceptual reason categories for organizer-facing explanation are:
 | Lifestyle | `SOCIAL_STYLE_SAME`, `SOCIAL_STYLE_MIDDLE_DIFFERENCE`, `SOCIAL_STYLE_DIFFERENT`, `DATE_STYLE_SAME`, `DATE_STYLE_DIFFERENT`, `HOLIDAY_STYLE_SAME`, `HOLIDAY_STYLE_DIFFERENT` |
 | Family / Future | `CHILDREN_PLAN_ALIGNED`, `CHILDREN_PLAN_TIMING_DIFFERENCE`, `CHILDREN_PLAN_UNCERTAIN`, `CHILDREN_PLAN_MAJOR_DIFFERENCE`, `MARRIAGE_VIEW_SAME`, `MARRIAGE_VIEW_DIFFERENT` |
 
-These are organizer-facing concepts, not participant-facing psychological conclusions or runtime reason-code changes in this documentation task.
+These are organizer-facing concepts, not participant-facing psychological conclusions. The opt-in scoring path emits them as dimension reason codes; the legacy path retains its existing reasons.
 
 ## 8. Worked synthetic examples
 
@@ -204,9 +204,9 @@ This v1 contract adds **no new hard constraints**. Q10 `serious` versus `casual_
 - **Q18 Red flag:** The questionnaire supplies no candidate-side factual evidence. Q18 does not create hard constraints, candidate attributes, or penalties.
 - **Q13/Q17 form selection limits:** Product/form maximum-selection questions remain separate. The existing safe directional Q13/Q17 contract—including `sense_of_humor` remaining distinct from `fun`—does not change.
 
-## 11. Later implementation and calibration
+## 11. Implementation and later calibration
 
-The later scoring implementation must map Q10 to a categorical self-answer matrix; replace current subject-denominator Q12 Values scoring with symmetric Dice; represent Q14/Q19/Q20 as categorical Lifestyle subanswers with 40/30/30 weights, their matrices, and proportional coverage; and represent Q15/Q21 as separate categorical Family / Future subanswers with 70/30 weights, matrices, and proportional coverage. Q16 stays missing and unscored. Coordinated future changes may be needed in matching types, the adapter, scorer, configuration, validation, reason codes, tests, and version/config metadata as appropriate. None is made by this document.
+The opt-in scoring implementation maps Q10 to a categorical self-answer matrix; uses symmetric Dice for real-v1 Q12; represents Q14/Q19/Q20 as categorical Lifestyle subanswers with 40/30/30 weights and proportional coverage; and represents Q15/Q21 as separate categorical Family/Future subanswers with 70/30 weights and proportional coverage. Q16 stays missing and unscored. Matching types, adapter, scorer, configuration, validation, and tests support this path without changing historical default/safe configurations.
 
 The matrix numbers are approved **v1 calibration**, not psychological probabilities. Organizer feedback, observed event outcomes, and product evidence may inform later recalibration, but any change must be explicit, reviewed, tested, and versioned/configured appropriately. There is no automatic learning, adaptive scoring, or AI/ML calibration in v1.
 
@@ -223,4 +223,4 @@ The matrix numbers are approved **v1 calibration**, not psychological probabilit
 | Q21 | Symmetric | 30% of Family / Future; approved 3×3 v1 matrix |
 | Q16 | Unscored | No expression → receiving inference |
 
-There are no new hard constraints. Top-level weights stay unchanged. Missing soft evidence lowers coverage rather than compatibility. Runtime implementation remains pending after this documentation-only task.
+There are no new hard constraints. Top-level weights stay unchanged. Missing soft evidence lowers coverage rather than compatibility. The approved scoring rules are active only when the new adapter mode and configuration pair are explicitly selected.

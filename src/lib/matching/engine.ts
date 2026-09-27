@@ -1,4 +1,5 @@
 import { evaluatePairConstraints, createPairId } from "./constraints";
+import { DEFAULT_MATCHING_CONFIG } from "./config";
 import { normalizeParticipants } from "./normalization";
 import { harmonicMean, scoreDirection } from "./scoring";
 import {
@@ -128,6 +129,63 @@ function validateMatrix(
   }
 }
 
+function hasExactKeys(value: object, keys: readonly string[]): boolean {
+  const actual = Object.keys(value).sort(compareCanonicalStrings);
+  const expected = [...keys].sort(compareCanonicalStrings);
+  return actual.length === expected.length &&
+    actual.every((key, index) => key === expected[index]);
+}
+
+function hasExactValues(value: readonly string[], expected: readonly string[]): boolean {
+  const actual = [...value].sort(compareCanonicalStrings);
+  const sortedExpected = [...expected].sort(compareCanonicalStrings);
+  return actual.length === sortedExpected.length &&
+    actual.every((item, index) => item === sortedExpected[index]);
+}
+
+function safeScoringModeLabel(value: unknown): "real-v1-scoring" | "legacy" | "invalid" {
+  if (value === "real-v1-scoring") return "real-v1-scoring";
+  if (value === undefined) return "legacy";
+  return "invalid";
+}
+
+const REAL_V1_CATEGORIES = {
+  relationshipIntents: ["serious", "casual_flirt", "not_sure"],
+  values: ["good_communication", "trust", "fun_together", "shared_values_and_goals", "attraction", "support", "independence"],
+  childrenPlan: ["within_3_years", "someday_not_soon", "not_sure", "do_not_want"],
+  marriageView: ["want_marriage", "open_to_marriage", "marriage_not_necessary"],
+  socialStyle: ["extrovert", "introvert", "middle"],
+  dateStyle: ["cozy_dinner_tv_conversation", "restaurant_dinner", "club_together", "cultural_event"],
+  holidayStyle: ["relaxing_on_beach", "mountains_hiking", "exploring_cities", "home_with_family_friends"],
+} as const;
+
+function validateSymmetricMatrix(
+  matrixName: string,
+  matrix: CompatibilityMatrix,
+  values: readonly string[],
+): void {
+  validateMatrix(matrixName, matrix, values);
+  if (!hasExactKeys(matrix, values) ||
+    values.some((value) => !hasExactKeys(matrix[value], values))) {
+    throw new MatchingInputError(
+      "INVALID_COMPATIBILITY_MATRIX",
+      `${matrixName} must contain exactly the approved categories.`,
+      { matrixName },
+    );
+  }
+  for (const left of values) {
+    for (const right of values) {
+      if (matrix[left][right] !== matrix[right][left]) {
+        throw new MatchingInputError(
+          "ASYMMETRIC_REAL_MATRIX",
+          `${matrixName} must be symmetric.`,
+          { matrixName, left, right },
+        );
+      }
+    }
+  }
+}
+
 function validateConfiguration(
   matchingConfig: MatchingConfig,
   normalizationConfig: NormalizationConfig,
@@ -245,6 +303,83 @@ function validateConfiguration(
     matchingConfig.familyPlanMatrix,
     normalizationConfig.catalog.familyPlans,
   );
+
+  const realMode = matchingConfig.scoringMode === "real-v1-scoring";
+  if (
+    safeScoringModeLabel(matchingConfig.scoringMode) === "invalid" ||
+    safeScoringModeLabel(normalizationConfig.scoringMode) === "invalid" ||
+    matchingConfig.scoringMode !== normalizationConfig.scoringMode ||
+    (!realMode && matchingConfig.realV1Scoring !== undefined)
+  ) {
+    throw new MatchingInputError(
+      "SCORING_MODE_MISMATCH",
+      "Matching and normalization scoring modes must agree.",
+    );
+  }
+  if (!realMode) {
+    return;
+  }
+
+  const real = matchingConfig.realV1Scoring;
+  const familyCatalog = normalizationConfig.catalog.familyFutureCategories;
+  const lifestyleCatalog = normalizationConfig.catalog.lifestyleCategories;
+  if (!real || real.valuesMetric !== "sorensen-dice" ||
+    !familyCatalog || !lifestyleCatalog ||
+    normalizationConfig.questionnaireVersion !== "real-v1") {
+    throw new MatchingInputError(
+      "INVALID_REAL_SCORING_CONFIG",
+      "Real-v1 scoring requires its matching configuration and categorical catalogs.",
+    );
+  }
+  const familyKeys = ["childrenPlan", "marriageView"] as const;
+  const lifestyleKeys = ["socialStyle", "dateStyle", "holidayStyle"] as const;
+  if (
+    !hasExactKeys(familyCatalog, familyKeys) ||
+    !hasExactKeys(lifestyleCatalog, lifestyleKeys) ||
+    !hasExactValues(normalizationConfig.catalog.relationshipIntents, REAL_V1_CATEGORIES.relationshipIntents) ||
+    !hasExactValues(normalizationConfig.catalog.values, REAL_V1_CATEGORIES.values) ||
+    !hasExactValues(familyCatalog.childrenPlan, REAL_V1_CATEGORIES.childrenPlan) ||
+    !hasExactValues(familyCatalog.marriageView, REAL_V1_CATEGORIES.marriageView) ||
+    !hasExactValues(lifestyleCatalog.socialStyle, REAL_V1_CATEGORIES.socialStyle) ||
+    !hasExactValues(lifestyleCatalog.dateStyle, REAL_V1_CATEGORIES.dateStyle) ||
+    !hasExactValues(lifestyleCatalog.holidayStyle, REAL_V1_CATEGORIES.holidayStyle) ||
+    !hasExactKeys(real.familyFuture.subweightsBps, familyKeys) ||
+    !hasExactKeys(real.familyFuture.matrices, familyKeys) ||
+    !hasExactKeys(real.lifestyle.subweightsBps, lifestyleKeys) ||
+    !hasExactKeys(real.lifestyle.matrices, lifestyleKeys) ||
+    real.familyFuture.subweightsBps.childrenPlan !== 7_000 ||
+    real.familyFuture.subweightsBps.marriageView !== 3_000 ||
+    real.lifestyle.subweightsBps.socialStyle !== 4_000 ||
+    real.lifestyle.subweightsBps.dateStyle !== 3_000 ||
+    real.lifestyle.subweightsBps.holidayStyle !== 3_000 ||
+    ALL_DIMENSIONS.some((dimension) =>
+      matchingConfig.weights[dimension] !== DEFAULT_MATCHING_CONFIG.weights[dimension]
+    )
+  ) {
+    throw new MatchingInputError(
+      "INVALID_REAL_SCORING_CONFIG",
+      "Real-v1 scoring keys, subweights, and top-level weights must match the approved contract.",
+    );
+  }
+  validateSymmetricMatrix(
+    "relationshipIntentMatrix",
+    matchingConfig.relationshipIntentMatrix,
+    normalizationConfig.catalog.relationshipIntents,
+  );
+  for (const key of familyKeys) {
+    validateSymmetricMatrix(
+      `familyFuture.${key}`,
+      real.familyFuture.matrices[key],
+      familyCatalog[key],
+    );
+  }
+  for (const key of lifestyleKeys) {
+    validateSymmetricMatrix(
+      `lifestyle.${key}`,
+      real.lifestyle.matrices[key],
+      lifestyleCatalog[key],
+    );
+  }
 }
 
 function validateRun(input: PreEventMatchingInput): number {
@@ -253,6 +388,22 @@ function validateRun(input: PreEventMatchingInput): number {
   assertValidEventDate(input.eventDate);
   validateEventAgeEligibility(input.eventAgeEligibility);
   validateConfiguration(input.matchingConfig, input.normalizationConfig);
+
+  const expectedMode = input.matchingConfig.scoringMode;
+  for (const [participantIndex, participant] of input.participants.entries()) {
+    const participantMode = safeScoringModeLabel(participant.scoringMode);
+    if (participantMode === "invalid" || participant.scoringMode !== expectedMode) {
+      throw new MatchingInputError(
+        "PARTICIPANT_SCORING_MODE_MISMATCH",
+        "Participant scoring mode must match the run configuration before normalization.",
+        {
+          participantIndex,
+          participantMode,
+          configMode: safeScoringModeLabel(expectedMode),
+        },
+      );
+    }
+  }
 
   const topN = input.topN ?? 5;
   if (!isIntegerInRange(topN, 1, 20)) {

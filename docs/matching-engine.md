@@ -28,7 +28,7 @@ const result = runPreEventMatching({
 });
 ```
 
-The input uses canonical synthetic questionnaire fields. Google Sheets headers and production questionnaire labels are intentionally not supported yet.
+The example uses the historical synthetic/default configuration. The separate opt-in `real-v1-scoring` adapter/configuration path scores approved canonical real-questionnaire signals after Bulgarian label normalization. The engine still does not parse Google Sheets headers or Tally payloads.
 
 The result contains:
 
@@ -56,7 +56,7 @@ Each run supplies inclusive event age bands independently for women and men. Par
 
 Missing soft answers lower coverage but do not automatically exclude a pair. Missing hard-constraint data excludes the pair. A constraint-eligible pair with no scoreable dimensions is returned for inspection but omitted from rankings.
 
-For lifestyle and communication, a missing desired range has zero coverage and is never inferred from the participant's self-rating. Candidate `not_applicable` categorical answers are removed from scoring even when the subject selected `no_preference`. An `answered` values, interests, or desired-qualities response with an empty item list is deterministically normalized to `missing` and emits `EMPTY_ANSWERED_PRIORITY_LIST_NORMALIZED_TO_MISSING`; it is never treated as no preference.
+In the legacy synthetic/default path, Lifestyle and Communication use numeric desired ranges; a missing range has zero coverage and is never inferred from a self-rating. Candidate `not_applicable` categorical answers are removed from legacy scoring even when the subject selected `no_preference`. An `answered` values, interests, or desired-qualities response with an empty item list is deterministically normalized to `missing` and emits `EMPTY_ANSWERED_PRIORITY_LIST_NORMALIZED_TO_MISSING`; it is never treated as no preference. In the opt-in real-v1 path, Values uses symmetric Dice; Lifestyle and Family/Future use approved categorical subdimensions with available-only proportional coverage; Q9 Interests and Q16 Communication remain unscored. Both paths retain the same top-level weights and deterministic aggregate/harmonic/ranking pipeline.
 
 Deal-breaker facts declare a `scalar`, `array`, or `number` kind. Scalar facts accept `equals` and `not_equals`, array facts accept `includes` and `not_includes`, and numeric facts additionally accept `greater_than` and `less_than`. Incompatible participant rules are normalization errors and their affected generated pairs are excluded rather than evaluated as clear.
 
@@ -96,4 +96,4 @@ The following decisions are preserved for later phases and have no Phase 1 runti
 - participants receive only the organizer-approved final result, never internal scores or categories
 - Google Sheets, Supabase, authentication, dashboard UI, AI/embeddings, email, and notifications remain out of scope
 
-Before a production questionnaire adapter is designed, the business must provide an anonymized field schema, canonical option mappings, compatibility matrices, and the supported deal-breaker list.
+The real questionnaire adapter and approved scoring configuration are available as separate opt-in domain boundaries. Google Sheets ingestion, organizer workflows, and any new deal-breaker contract remain deferred.
