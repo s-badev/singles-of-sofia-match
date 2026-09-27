@@ -5,7 +5,7 @@
   <img src="https://img.shields.io/badge/Next.js-App-000000?logo=next.js&logoColor=white" alt="Next.js" />
   <img src="https://img.shields.io/badge/Matching-Deterministic-6C63FF" alt="Deterministic Matching" />
   <img src="https://img.shields.io/badge/Scoring-Explainable-2E8B57" alt="Explainable Scoring" />
-  <img src="https://img.shields.io/badge/Tests-351%20Passing-brightgreen" alt="351 Passing Tests" />
+  <img src="https://img.shields.io/badge/Tests-366%20Passing-brightgreen" alt="366 Passing Tests" />
   <img src="https://img.shields.io/badge/AI%20Matching-None-orange" alt="No AI Matching" />
   <img src="https://img.shields.io/badge/Status-Active%20Development-blue" alt="Active Development" />
 </p>
@@ -164,6 +164,8 @@ The real-questionnaire adapter uses its own deterministic safe configuration:
 phase1-real-v1-safe-v1
 ```
 
+Approved Q10/Q12/Family/Lifestyle scoring is an explicit opt-in adapter mode paired with the separate `phase1-real-v1-scoring-v1` configuration. Existing two-argument adapter calls and safe/default configurations retain their historical behavior.
+
 ---
 
 ## 🎯 Desired Qualities
@@ -200,7 +202,7 @@ If a desired quality cannot be represented safely on the candidate side, the eng
 
 ## 📐 Approved Real Questionnaire Scoring Contract
 
-A dedicated business contract defines the next scoring expansion for real questionnaire data.
+A dedicated business contract defines the opt-in real-questionnaire scoring path.
 
 The approved v1 contract includes:
 
@@ -360,10 +362,10 @@ Latest verified baseline:
 
 ```text
 Questionnaire tests: 264
-Adapter tests:       23
-Matching tests:      64
+Adapter tests:       28
+Matching tests:      74
 --------------------------------
-Total:              351 passing
+Total:              366 passing
 ```
 
 Run the full verification suite:
@@ -493,11 +495,11 @@ Defines:
 - Questionnaire → Matching adapter
 - Safe `real-v1` configuration
 - Approved real-questionnaire scoring contract
-- 351-test verified baseline
+- Opt-in real-questionnaire scoring implementation
+- 366-test verified baseline
 
 ### 🔄 In Progress
 
-- Real questionnaire scoring-contract implementation
 - Google Sheets ingestion contract
 
 ### 📌 Planned

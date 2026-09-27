@@ -2,7 +2,7 @@
 
 ## 1. Purpose and scope
 
-This document specifies how the 21 fields in the current Singles of Sofia questionnaire relate to the deterministic Phase 1 pre-event matching domain. The standalone `src/lib/questionnaire-matching-adapter/` implements only the safe subset described below; this document does not approve the unresolved scoring contracts.
+This document specifies how the 21 fields in the current Singles of Sofia questionnaire relate to the deterministic Phase 1 pre-event matching domain. The adapter's historical safe mode remains available; the explicit `real-v1-scoring` mode implements the approved Q10/Q12/Q14/Q15/Q19/Q20/Q21 contract in `docs/real-questionnaire-scoring-contract.md`.
 
 The specification has three goals:
 
@@ -68,7 +68,7 @@ Profession is a separate zero-weight boundary case. It is not classified as PII 
 
 ## 3. Full questionnaire mapping
 
-`Score now?` describes whether the answer can safely participate in deterministic scoring under this proposed mapping. `Pending approval` is not permission to use a provisional matrix.
+`Score now?` describes the explicit approved `real-v1-scoring` mode. The historical two-argument adapter still defaults to its safe, limited mapping.
 
 `RawRealQuestionnaireResponse` intentionally declares every raw field optional at the TypeScript boundary so incomplete or malformed external payloads can be represented safely. That TypeScript optionality does not mean those questions are optional in the real form. The standalone `real-v1` normalization policy treats Q1-Q6 as established required and Q7-Q21 as having unresolved requiredness. A missing Q7-Q21 answer may normalize to `null` without a `REQUIRED_FIELD_MISSING` diagnostic; whether a future live form or product flow requires those answers remains a separate decision.
 
@@ -83,18 +83,18 @@ Profession is a separate zero-weight boundary case. It is not classified as PII 
 | 7 | Describe yourself in three words | Free text | `profile.threeWordDescriptionRaw` | PROFILE | None | No | No | No | 0% | Preserve trimmed Bulgarian text only. Do not translate, enforce exactly three words, or infer traits. |
 | 8 | Profession / What do you do for a living? | Free text; requiredness unresolved for real-v1 normalization | `profile.profession` | PROFILE / ZERO-WEIGHT MATCHING FIELD | Profession | No | No | No | 0% fixed | Preserve trimmed Bulgarian profession text without translation or classification. The adapter maps this to raw matching-domain `answers.profession`; that field may remain in engine input, serialization, and run input hashing, but contributes no compatibility points, effective weight, pair outcome, ranking, or scoring influence. |
 | 9 | Hobbies / interests | Free text | `profile.hobbiesRaw` | FUTURE_SIGNAL | Interests | Not with current data | No | No | 10% dimension remains configured; 0% usable coverage | Preserve trimmed Bulgarian text but do not derive tags, translate it, or search it for English keywords. Production treatment requires an approved deterministic Bulgarian taxonomy or continued non-scoring. |
-| 10 | Relationship type / intention | Single-select; requiredness unresolved for real-v1 normalization | `answers.relationshipIntent` | MATCHING_SIGNAL | Relationship intentions | Matrix-capable, but no explicit partner preference | No | Pending approval | 20% | Canonicalization is safe. Scoring requires an approved, versioned matrix; do not reuse synthetic percentages. |
+| 10 | Relationship type / intention | Single-select; requiredness unresolved for real-v1 normalization | `answers.relationshipIntent` | MATCHING_SIGNAL | Relationship intentions | Symmetric self-answer matrix; no partner preference inferred | No | Yes, opt-in | 20% | Uses the approved Q10 matrix, not synthetic percentages. |
 | 11 | Importance of shared interests | Integer scale; `real-v1` ingests 0-10 while the reported 0-10 / 1-10 product inconsistency remains unresolved | `answers.sharedInterestsImportance` | FUTURE_SIGNAL | Interests | Potentially, if later used as subject-specific strength | No | No | No modifier approved; base dimension remains 10% | Preserve 0 and emit `Q11_ZERO_RANGE_AMBIGUITY`; assign it no scoring meaning. Store separately from interest content. Dynamic weighting would extend the fixed-weight contract and requires approval. |
-| 12 | Most important in a relationship | Unordered multi-select, up to 3 | `answers.relationshipValues` | MATCHING_SIGNAL | Values | No inherent questionnaire direction; current scorer can differ by direction | No | Canonicalize/store only; production scoring blocked | 20% | Equal-priority tokens are safe to map. Current subject-total normalization can create directional asymmetry, so the production scoring contract requires an explicit decision. |
+| 12 | Most important in a relationship | Unordered multi-select, up to 3 | `answers.relationshipValues` | MATCHING_SIGNAL | Values | Symmetric in approved real-v1 scoring; no inherent questionnaire direction | No | Yes, opt-in | 20% | Equal-priority exact-token Sørensen–Dice; legacy synthetic scorer remains subject-normalized. |
 | 13 | Qualities that attract you most | Unordered multi-select; reported choose-2 / up-to-3 inconsistency | `answers.desiredPartnerQualities` | MATCHING_SIGNAL | Desired partner qualities | Yes - desired qualities -> candidate self-qualities | No | Yes, together with Q17 | 15% | Equal priority because no order is captured. Use exact shared tokens only. Final maximum selection count is unresolved. |
-| 14 | Social style | Single-select; requiredness unresolved for real-v1 normalization | `answers.socialStyle` | MATCHING_SIGNAL | Lifestyle | Not inherently; matrix may be evaluated both ways | No | No | Lifestyle total 10%; subweight unresolved | Requires a categorical contract and approved matrix. Do not encode as a synthetic 1-5 scale. |
-| 15 | Having kids | Single-select; requiredness unresolved for real-v1 normalization | `answers.childrenPlan` | MATCHING_SIGNAL | Family / future plans | Not an explicit partner preference; matrix-capable | No | No | Family/Future total 20%; subweight unresolved | Requires an approved children-plan matrix and a Family/Future subdimension contract alongside Q21. |
+| 14 | Social style | Single-select; requiredness unresolved for real-v1 normalization | `answers.socialStyle` | MATCHING_SIGNAL | Lifestyle | Symmetric self-answer matrix | No | Yes, opt-in | 40% of Lifestyle's 10% | Categorical Q14 matrix; not a synthetic 1-5 scale. |
+| 15 | Having kids | Single-select; requiredness unresolved for real-v1 normalization | `answers.childrenPlan` | MATCHING_SIGNAL | Family / future plans | Symmetric self-answer matrix | No | Yes, opt-in | 70% of Family/Future's 20% | Approved soft Q15 matrix; no hard exclusion. |
 | 16 | How do you show affection? | Single-select; requiredness unresolved for real-v1 normalization | `answers.affectionExpression` | FUTURE_SIGNAL | Communication / affection | No; expression is not receiving preference | No | No | Communication/Affection total 5%; no usable subweight approved | Do not infer how the participant wants to receive affection. Similarity-only use or a new question requires approval. |
 | 17 | How would your friends describe you? | Multi-select; maximum unknown | `answers.selfDescribedQualities` | MATCHING_SIGNAL | Desired partner qualities | Candidate-side of Q13 -> Q17 direction | No | Yes, together with Q13 | Part of the 15% Desired Qualities dimension | Use exact shared tokens. `fun` is not automatically equivalent to Q13 `sense_of_humor`. |
 | 18 | Biggest red flag | Single-select; requiredness unresolved for real-v1 normalization | `answers.redFlagPreference` | FUTURE_SIGNAL | None currently | No evaluable direction | No | No | 0% | No candidate-side negative fact exists. Keep informational; never infer negative traits or create a deal breaker. |
-| 19 | Perfect date night | Single-select; requiredness unresolved for real-v1 normalization | `answers.dateStyle` | MATCHING_SIGNAL | Lifestyle | Not inherently; matrix may be evaluated both ways | No | No | Lifestyle total 10%; subweight unresolved | Requires a categorical contract and approved matrix. |
-| 20 | Holiday preference | Single-select; requiredness unresolved for real-v1 normalization | `answers.holidayStyle` | MATCHING_SIGNAL | Lifestyle | Not inherently; matrix may be evaluated both ways | No | No | Lifestyle total 10%; subweight unresolved | Requires a categorical contract and approved matrix. |
-| 21 | View on marriage | Single-select; requiredness unresolved for real-v1 normalization | `answers.marriageView` | MATCHING_SIGNAL | Family / future plans | Not an explicit partner preference; matrix-capable | No | No | Family/Future total 20%; subweight unresolved | Requires an approved marriage-view matrix and a Family/Future subdimension contract alongside Q15. |
+| 19 | Perfect date night | Single-select; requiredness unresolved for real-v1 normalization | `answers.dateStyle` | MATCHING_SIGNAL | Lifestyle | Symmetric self-answer matrix | No | Yes, opt-in | 30% of Lifestyle's 10% | Same answer 100; different valid answer 65. |
+| 20 | Holiday preference | Single-select; requiredness unresolved for real-v1 normalization | `answers.holidayStyle` | MATCHING_SIGNAL | Lifestyle | Symmetric self-answer matrix | No | Yes, opt-in | 30% of Lifestyle's 10% | Same answer 100; different valid answer 65. |
+| 21 | View on marriage | Single-select; requiredness unresolved for real-v1 normalization | `answers.marriageView` | MATCHING_SIGNAL | Family / future plans | Symmetric self-answer matrix | No | Yes, opt-in | 30% of Family/Future's 20% | Approved soft Q21 matrix; `marriage_not_necessary` is not refusal. |
 
 ## 4. Canonical token tables
 
@@ -243,7 +243,7 @@ The implemented adapter uses exact-token overlap with equal Q13 importance `1` b
 
 If A's Q13 is missing, A -> B has no Desired Qualities score and loses coverage. If B's Q17 is missing, A -> B has the same result because the candidate-side evidence is absent. Neither condition fabricates an answer or automatically removes the pair. The reverse B -> A direction is evaluated independently from B's Q13 and A's Q17.
 
-The adapter emits explicit missing self/preference states for Relationship Intent and Family Plan, `{ state: "missing" }` for Values and Interests, and empty objects for Lifestyle and Communication. Empty or unsupported Q13/Q17 answers become missing, not answered-empty. Q9-Q12, Q14-Q16, and Q18-Q21 may contain valid normalized answers without generating routine participant-level adapter warnings; their unapproved matching semantics remain the organizer and engine-contract decisions below. The adapter does not run matching.
+The default safe adapter still emits explicit missing states for Relationship Intent, Family Plan, Values, and Interests, and empty objects for Lifestyle and Communication. The opt-in `real-v1-scoring` mode maps approved Q10/Q12 and categorical Q14/Q19/Q20 and Q15/Q21 self answers; Q9/Q11/Q16/Q18 remain unscored. Empty or unsupported Q13/Q17 answers remain missing, not answered-empty. Valid scoreable answers produce no routine adapter warnings. The adapter does not run matching.
 
 ### Values: questionnaire semantics and current scorer behavior
 
@@ -253,17 +253,17 @@ Q12 describes what each participant considers important in a relationship. It do
 
 #### Current engine behavior
 
-The existing Phase 1 Values scorer evaluates the signal inside both directional pipelines and normalizes shared importance against the subject participant's total selected importance or selection mass. If participants select different numbers of values, the subject denominator can differ between directions and the current implementation can produce A -> B != B -> A.
+The legacy synthetic/default Phase 1 Values scorer evaluates the signal inside both directional pipelines and normalizes shared importance against the subject participant's total selected importance or selection mass. If participants select different numbers of values, the subject denominator can differ between directions and that legacy implementation can produce A -> B != B -> A.
 
 That asymmetry is an implementation characteristic of the current containment-style scorer, not an explicit preference expressed by Q12. Equal token importance alone does not make the current scoring result symmetric.
 
-#### Unresolved production scoring contract
+#### Approved real-v1 scoring contract
 
-Q12 canonicalization and storage are safe, but production scoring requires an explicit engine-contract decision between preserving the current directional containment-style normalization and introducing a genuinely symmetric exact-token set-overlap metric for this real field. This specification selects neither approach and defines no new scoring formula. Future participant-specific weighting or ranking is also outside this specification.
+The approved opt-in real-v1 path uses symmetric Sørensen–Dice exact-token overlap as defined in `docs/real-questionnaire-scoring-contract.md`. Missing or empty selections have null score and zero Values coverage; nonempty disjoint selections score zero with full coverage. The legacy synthetic/default scorer retains its subject-denominator behavior. Future participant-specific weighting or ranking remains outside this contract.
 
 ### Matrix-scored self categories
 
-Q10, Q14, Q15, Q19, Q20, and Q21 describe each participant's own category rather than an explicit desired partner category. Approved matrices may be evaluated in both pipeline directions and may technically support asymmetric cells, but this specification does not claim questionnaire-derived directionality or prescribe symmetry. Matrix values require organizer approval.
+Q10, Q14, Q15, Q19, Q20, and Q21 describe each participant's own category rather than an explicit desired partner category. Their approved real-v1 matrices are symmetric even when evaluated in both pipeline directions. No questionnaire-derived partner preference is inferred.
 
 ### Interests and affection
 
@@ -291,11 +291,11 @@ Q18 is not a hard constraint. It records what the participant dislikes, while th
 
 | Phase 1 dimension | Supported by real form? | Directional support | Matrix needed? | Additional questionnaire data needed? | Engine-contract change needed? |
 |---|---|---|---|---|---|
-| Relationship intentions | Yes, directly through Q10 | No explicit desired-partner direction; pipeline/matrix can evaluate both ways | Yes; new approved Q10 matrix | No | No structural change; catalog and matrix configuration must be replaced/versioned |
-| Values | Yes, directly through Q12 | Questionnaire is not inherently directional; current subject-total normalization can produce directional differences | No matrix; scoring metric contract is unresolved | No | Yes or explicit acceptance of current behavior; production must choose between the existing containment-style normalization and a symmetric exact-token overlap metric |
-| Family / future plans | Yes, through Q15 children plan and Q21 marriage view | Both are self categories, not explicit partner preferences | Yes, one matrix per subdimension | No for proposed self-category matching | Yes; current single `familyPlan` does not represent two categorical subdimensions or their internal weighting |
+| Relationship intentions | Yes, directly through Q10 | Symmetric real-v1 self-answer matrix | Yes; approved Q10 matrix | No | Opt-in real-v1 config and adapter mapping implemented |
+| Values | Yes, directly through Q12 | Symmetric real-v1 Dice; legacy subject-total scorer remains directional | No matrix; approved Dice rule | No | Opt-in scorer implemented without changing synthetic/default behavior |
+| Family / future plans | Yes, through Q15 children plan and Q21 marriage view | Symmetric self-answer matrices | Yes, one approved matrix per subdimension | No | Opt-in two-part categorical representation and 70/30 coverage implemented |
 | Desired partner qualities | Yes, Q13 against Q17 | Yes, explicitly preference-to-candidate in each direction | No for exact-token overlap | No, except clarification of selection limits | No fundamental scorer change; real catalog and equal-priority adapter mapping are needed |
-| Lifestyle | Yes, through Q14, Q19, and Q20 | No explicit desired-partner direction | Yes, one matrix per categorical sub-signal | No for proposed self-category matching | Yes; current Lifestyle contract expects numeric self values and desired ranges |
+| Lifestyle | Yes, through Q14, Q19, and Q20 | Symmetric self-answer matrices | Yes, one approved matrix per categorical sub-signal | No | Opt-in categorical representation and 40/30/30 coverage implemented; legacy scale/range remains |
 | Interests | Not as deterministic content; Q9 is free text and Q11 is importance only | Q11 could be directional strength, but content is unavailable | Not necessarily; a content policy is required first | Yes for deterministic scoring: structured interest categories | Yes if Q11 dynamically modifies the fixed dimension weight or if a new semantic representation is later added |
 | Communication / affection | Partially; Q16 captures expression only | No receiving-preference direction exists | Possibly for approved similarity-only scoring | Yes for directional scoring: preferred receiving style | Yes; current contract is numeric self/range data, while Q16 is categorical expression |
 | Profession | Yes, Q8 | No | No | No | No; it may remain in engine input and run hashing but has mandatory 0% weight and no compatibility or ranking influence |
@@ -309,7 +309,7 @@ childrenPlan  <- Q15
 marriageView  <- Q21
 ```
 
-No children/marriage split is approved. The specification therefore does not assign 60/40, 50/50, or any other internal weights. Each subdimension also requires its own approved compatibility matrix.
+The approved real-v1 split is Q15 70% and Q21 30% within Family / Future. Both matrices are specified in `docs/real-questionnaire-scoring-contract.md`; the historical safe path still leaves them missing.
 
 ### Lifestyle internal structure
 
@@ -321,7 +321,7 @@ dateStyle        <- Q19
 holidayStyle     <- Q20
 ```
 
-No internal Lifestyle split is approved. Equal weighting is not assumed. Each sub-signal requires an approved categorical matrix and must not be converted to a fabricated numeric personality scale.
+The approved real-v1 split is Q14 40%, Q19 30%, and Q20 30% within Lifestyle. All three categorical matrices are specified in `docs/real-questionnaire-scoring-contract.md`; they are not converted to numeric personality scales.
 
 ### Interest content versus interest importance
 
@@ -355,18 +355,18 @@ The conservative recommendation is option 3. The configured 5% dimension weight 
 5. **Affection counterpart:** Q16 records expression but not preferred reception. Organizers must approve non-directional treatment or add the missing question.
 6. **Red-flag counterpart:** Q18 has no candidate-side factual answers. Hard exclusion requires redesigned questions that collect explicit, appropriate, and supportable facts; unrelated answers cannot substitute.
 
-## 9. Organizer Decisions Required Before Production Mapping
+## 9. Organizer decision register
 
-The following decisions remain open and must not be resolved by an implementer:
+The original numbering is retained. Decisions 1-8 and the separate Q12 scoring-contract decision are resolved for opt-in real-v1 scoring by `docs/real-questionnaire-scoring-contract.md`. Items 9-16 concern future product/form behavior; v1 keeps Q9 and Q16 unscored and Q18 informational.
 
-1. Approve the relationship-intention compatibility matrix.
-2. Approve the children-plan compatibility matrix.
-3. Approve the marriage-view compatibility matrix.
-4. Approve the social-style compatibility matrix.
-5. Approve the date-style compatibility matrix.
-6. Approve the holiday-style compatibility matrix.
-7. Approve the internal Family/Future subweights for children plan and marriage view.
-8. Approve the internal Lifestyle subweights for social style, date style, and holiday style.
+1. Approved: relationship-intention compatibility matrix.
+2. Approved: children-plan compatibility matrix.
+3. Approved: marriage-view compatibility matrix.
+4. Approved: social-style compatibility matrix.
+5. Approved: date-style compatibility matrix.
+6. Approved: holiday-style compatibility matrix.
+7. Approved: Family/Future subweights, children plan 70% and marriage view 30%.
+8. Approved: Lifestyle subweights, social style 40%, date style 30%, holiday style 30%.
 9. Decide how free-text hobbies are handled in production: unscored, replaced/supplemented by structured categories, or deferred to a later semantic system.
 10. Decide the future product/form semantics for Q11's reported 0-10 versus 1-10 range and whether its value dynamically modifies the Interests dimension; doing so requires a scoring-contract extension. This does not change the current `real-v1` 0-10 ingestion policy.
 11. Decide whether and how Q16 can be scored with only an affection-expression answer.
@@ -376,34 +376,31 @@ The following decisions remain open and must not be resolved by an implementer:
 15. Confirm the final maximum selection count for Q13 desired qualities.
 16. Confirm the final maximum selection count for Q17 self-described qualities.
 
-### Separate engine-contract decision required
+### Separate Q12 engine-contract decision
 
-The original 16 organizer decisions above remain unchanged and unresolved. In addition, implementation requires a technical scoring-contract decision for Q12 Values: either preserve the current directional containment-style normalization or introduce a genuinely symmetric exact-token set-overlap metric for the real field. This document does not select an approach or define a replacement formula.
+Resolved for the opt-in real-v1 path: use symmetric Sørensen–Dice exact-token overlap. The legacy synthetic/default path retains the historical subject-denominator scorer. No participant-specific Q12 weighting is introduced.
 
-## 10. Conservative first-production recommendation
+## 10. Implementation readiness
 
 ### SAFE TO IMPLEMENT NOW
 
 - Normalize the exact verified Bulgarian-led production labels in section 4 to their existing canonical tokens. Retain the English-only labels solely as explicit legacy compatibility aliases.
-- Use the standalone questionnaire adapter to separate operational/profile data from canonical matching data. Its dedicated safe `real-v1` config retains existing weights and versions, uses only the eight shared Q13/Q17 qualities, and leaves unapproved dimensions missing with zero coverage. Its distinct config ID does not change existing default configs.
+- Use the standalone adapter to separate operational/profile data from matching data. Two-argument calls retain the historical safe configuration; explicit `real-v1-scoring` mode uses the separately versioned approved config. Existing default and safe configs remain unchanged.
 - Canonicalize Q4 gender and apply Q5 age only to event-level eligibility. Populate `acceptedGenders` only as the documented event-policy compatibility bridge.
 - Preserve Q1-Q3 and Q6-Q7 plus Q9 as operational/profile data without compatibility influence. Keep Q8 Profession represented as the current engine permits, but fixed at zero effective weight with no score, pair-outcome, or ranking influence.
-- Canonicalize Q10 now, but do not score it until its real matrix is approved.
-- Canonicalize and store Q12 as an unordered set of equal-priority exact tokens without claiming inherent directionality. Do not enable production Values scoring until its scoring contract is resolved.
+- Score Q10 through the approved symmetric self-answer matrix only in explicit scoring mode.
+- Score Q12 through symmetric Sørensen–Dice exact-token overlap only in explicit scoring mode; legacy subject-denominator behavior remains isolated.
 - Map Q13 against Q17 using exact shared tokens and equal desired-quality priority. Treat missing answers as lost directional coverage, not fabricated values or automatic exclusion.
-- Store Q11, Q14-Q16, and Q18-Q21 canonically where useful, but leave their unresolved dimensions unscored until the listed decisions and required contracts are approved.
+- Score categorical Q14/Q19/Q20 Lifestyle and Q15/Q21 Family/Future with approved matrices, available-only subweights, and proportional coverage only in explicit scoring mode. Q11 and Q18 remain unscored; Q16 remains unscored with zero Communication/Affection coverage.
 - Keep Q9/Q11 Interests and Q16 Communication/Affection unavailable for scoring with zero coverage, not a zero compatibility score.
 
-### REQUIRES DECISION BEFORE PRODUCTION SCORING
+### REQUIRES FUTURE PRODUCT/FORM DECISION
 
-- Every matrix and internal subweight listed in the decision register.
-- Q12 Values scoring: explicitly preserve the current directional containment-style normalization or approve a symmetric exact-token set-overlap contract. No option is selected here.
-- The Q11 scale range and any participant-specific weight behavior.
-- Whether current affection data supports any contribution.
-- Whether hobbies become structured and whether red flags receive explicit counterpart facts.
+- Whether Q9 hobbies become structured, whether Q11 ever changes Interests weighting, and the future product meaning of Q11 zero.
+- Whether a receiving-affection question is added and whether Q18 gains explicit candidate-side facts.
 - Final selection limits for Q13 and Q17.
 
-Production scoring must not substitute the synthetic Phase 1 matrices or invent temporary percentages for these decisions.
+These future questions do not block approved v1 scoring; its Q10/Q12/Lifestyle/Family numbers are fixed by the scoring contract. No synthetic Phase 1 matrix substitutes for them.
 
 ### FUTURE / OPTIONAL
 
@@ -417,11 +414,11 @@ Production scoring must not substitute the synthetic Phase 1 matrices or invent 
 
 This specification does not:
 
-- implement a Tally/Google Sheets ingestion parser or expand the adapter beyond its safe mappings;
-- change canonical tokens, normalized questionnaire types, existing versions, existing matrices/configurations, or dimension weights;
+- implement a Tally/Google Sheets ingestion parser;
+- change canonical tokens, normalized questionnaire types, existing default/safe configurations, or top-level dimension weights;
 - add Google Sheets, Tally API, Supabase, UI, authentication, organizer workflows, notifications, or contact sharing;
 - add live choices, mutual-choice logic, recommendation categories, finalization, or any other Phase 2 behavior;
 - translate Bulgarian free text or use stemming, fuzzy matching, English keyword lookup, AI, LLMs, embeddings, or inferred semantic traits;
 - infer preferred ages, desired heights, accepted genders, affection-reception preferences, negative traits, or unasked participant preferences;
-- assign unapproved matrix percentages, Family/Future subweights, or Lifestyle subweights; or
+- assign any matrix percentage or subweight beyond the approved real-v1 scoring contract; or
 - expose PII or raw free text in participant-facing matching explanations.

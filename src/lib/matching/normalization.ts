@@ -1,5 +1,7 @@
 import type {
   AnswerState,
+  FamilyFutureKey,
+  LifestyleCategoryKey,
   DealBreakerOperator,
   DealBreakerRule,
   FactDefinition,
@@ -102,11 +104,45 @@ function resolveToken(
   const canonical = config.aliases[base] ?? base;
 
   if (!allowedValues.includes(canonical)) {
-    addDiagnostic("error", "UNKNOWN_OPTION", path, { value: base });
+    addDiagnostic(
+      "error",
+      "UNKNOWN_OPTION",
+      path,
+      config.scoringMode === "real-v1-scoring" ? undefined : { value: base },
+    );
     return null;
   }
 
   return canonical;
+}
+
+function normalizeRealSelfAnswer(
+  raw: RawValueAnswer<string> | undefined,
+  allowedValues: readonly string[],
+  config: NormalizationConfig,
+  addDiagnostic: AddDiagnostic,
+  path: string,
+): NormalizedValueAnswer<string> {
+  const answer = normalizeSelfAnswer(raw, allowedValues, config, addDiagnostic, path);
+  if (answer.state === "not_applicable") {
+    addDiagnostic("error", "INVALID_REAL_ANSWER_STATE", `${path}.state`);
+    return { state: "missing" };
+  }
+  return answer;
+}
+
+function normalizeRealSubanswers<Key extends string>(
+  keys: readonly Key[],
+  raw: Readonly<Partial<Record<Key, RawValueAnswer<string>>>> | undefined,
+  catalogs: Readonly<Record<Key, readonly string[]>>,
+  config: NormalizationConfig,
+  addDiagnostic: AddDiagnostic,
+  path: string,
+): Readonly<Record<Key, NormalizedValueAnswer<string>>> {
+  return Object.fromEntries(keys.map((key) => [
+    key,
+    normalizeRealSelfAnswer(raw?.[key], catalogs[key], config, addDiagnostic, `${path}.${key}`),
+  ])) as Record<Key, NormalizedValueAnswer<string>>;
 }
 
 function normalizeSelfAnswer(
@@ -687,6 +723,63 @@ function normalizeParticipant(
   }
 
   const answers = raw.answers;
+  const realMode = config.scoringMode === "real-v1-scoring";
+  const rawRelationshipIntent = answers.relationshipIntent;
+  let relationshipIntent = normalizeCategoricalAnswer(
+    rawRelationshipIntent,
+    config.catalog.relationshipIntents,
+    config,
+    addDiagnostic,
+    "answers.relationshipIntent",
+  );
+  if (realMode) {
+    if (relationshipIntent.self.state === "not_applicable") {
+      addDiagnostic("error", "INVALID_REAL_ANSWER_STATE", "answers.relationshipIntent.self.state");
+      relationshipIntent = { ...relationshipIntent, self: { state: "missing" } };
+    }
+    if (relationshipIntent.preference.state !== "missing") {
+      addDiagnostic("error", "INVALID_REAL_PREFERENCE", "answers.relationshipIntent.preference.state");
+      relationshipIntent = { ...relationshipIntent, preference: { state: "missing" } };
+    }
+  }
+  let values = normalizeWeightedTags(
+    answers.values,
+    config.catalog.values,
+    config,
+    addDiagnostic,
+    "answers.values",
+  );
+  if (realMode && (
+    (values.state !== "answered" && values.state !== "missing") ||
+    (values.state === "answered" && (
+      values.items.length > 3 || values.items.some((item) => item.importance !== 1)
+    ))
+  )) {
+    addDiagnostic("error", "INVALID_REAL_VALUES", "answers.values");
+    values = { state: "missing", items: [] };
+  }
+  const familyFutureKeys: readonly FamilyFutureKey[] = ["childrenPlan", "marriageView"];
+  const lifestyleCategoryKeys: readonly LifestyleCategoryKey[] = [
+    "socialStyle", "dateStyle", "holidayStyle",
+  ];
+  const realAnswers = realMode ? {
+    familyFuture: normalizeRealSubanswers(
+      familyFutureKeys,
+      answers.familyFuture,
+      config.catalog.familyFutureCategories ?? { childrenPlan: [], marriageView: [] },
+      config,
+      addDiagnostic,
+      "answers.familyFuture",
+    ),
+    lifestyleCategories: normalizeRealSubanswers(
+      lifestyleCategoryKeys,
+      answers.lifestyleCategories,
+      config.catalog.lifestyleCategories ?? { socialStyle: [], dateStyle: [], holidayStyle: [] },
+      config,
+      addDiagnostic,
+      "answers.lifestyleCategories",
+    ),
+  } : {};
   const participant: NormalizedParticipant = {
     participantId,
     eventId: raw.eventId.trim(),
@@ -702,13 +795,7 @@ function normalizeParticipant(
       ),
     ),
     answers: {
-      relationshipIntent: normalizeCategoricalAnswer(
-        answers.relationshipIntent,
-        config.catalog.relationshipIntents,
-        config,
-        addDiagnostic,
-        "answers.relationshipIntent",
-      ),
+      relationshipIntent,
       familyPlan: normalizeCategoricalAnswer(
         answers.familyPlan,
         config.catalog.familyPlans,
@@ -716,13 +803,7 @@ function normalizeParticipant(
         addDiagnostic,
         "answers.familyPlan",
       ),
-      values: normalizeWeightedTags(
-        answers.values,
-        config.catalog.values,
-        config,
-        addDiagnostic,
-        "answers.values",
-      ),
+      values,
       selfQualities: normalizeTags(
         answers.selfQualities,
         config.catalog.qualities,
@@ -758,6 +839,7 @@ function normalizeParticipant(
         addDiagnostic,
         "answers.communication",
       ),
+      ...realAnswers,
       profession: (() => {
         const rawProfession = answers.profession;
         const state = normalizeState(

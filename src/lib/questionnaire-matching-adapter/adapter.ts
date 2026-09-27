@@ -7,6 +7,7 @@ import type {
   ParticipantStatus,
   RawParticipantInput,
   RawQuestionnaireAnswers,
+  RawValueAnswer,
 } from "../matching/types";
 import { compareCanonicalStrings } from "../matching/utils";
 import { REAL_V1_SHARED_QUALITIES } from "./config";
@@ -20,11 +21,17 @@ export interface RealQuestionnaireAdapterContext {
   readonly policyAcceptedGenders: readonly Gender[];
 }
 
+export interface RealQuestionnaireAdapterOptions {
+  /** Explicit opt-in; two-argument calls retain historical safe output. */
+  readonly mode?: "safe" | "real-v1-scoring";
+}
+
 export type RealQuestionnaireAdapterDiagnosticCode =
   | "INVALID_STRUCTURAL_INPUT"
   | "INVALID_ADAPTER_CONTEXT"
   | "PARTIAL_DESIRED_QUALITY_EVIDENCE_UNSUPPORTED"
-  | "NO_REPRESENTABLE_SELF_QUALITIES";
+  | "NO_REPRESENTABLE_SELF_QUALITIES"
+  | "REAL_VALUES_SELECTION_LIMIT_EXCEEDED";
 
 export interface RealQuestionnaireAdapterDiagnostic {
   readonly severity: "error" | "warning";
@@ -68,6 +75,7 @@ function sortedDiagnostics(
 export function adaptRealQuestionnaireParticipant(
   questionnaire: NormalizedRealQuestionnaire,
   context: RealQuestionnaireAdapterContext,
+  options: RealQuestionnaireAdapterOptions = {},
 ): RealQuestionnaireAdapterResult {
   const diagnostics: RealQuestionnaireAdapterDiagnostic[] = [];
   const add = (
@@ -141,16 +149,41 @@ export function adaptRealQuestionnaireParticipant(
     );
   }
 
+  const participantScoringMode = options.mode === "real-v1-scoring"
+    ? options.mode
+    : undefined;
+  const scoringMode = participantScoringMode !== undefined;
+  const valueAnswer = (value: string | null): RawValueAnswer<string> =>
+    value === null ? { state: "missing" } : { state: "answered", value };
+  const relationshipValues = questionnaire.matchingSignals.relationshipValues;
+  const uniqueRelationshipValues = relationshipValues === null
+    ? null
+    : sortedUnique(relationshipValues);
+  if (scoringMode && uniqueRelationshipValues && uniqueRelationshipValues.length > 3) {
+    add("warning", "REAL_VALUES_SELECTION_LIMIT_EXCEEDED", "Q12.relationshipValues");
+  }
+
   const answers: RawQuestionnaireAnswers = {
     relationshipIntent: {
-      self: { state: "missing" },
+      self: scoringMode
+        ? valueAnswer(questionnaire.matchingSignals.relationshipIntention)
+        : { state: "missing" },
       preference: { state: "missing" },
     },
     familyPlan: {
       self: { state: "missing" },
       preference: { state: "missing" },
     },
-    values: { state: "missing" },
+    values: scoringMode && uniqueRelationshipValues &&
+      uniqueRelationshipValues.length > 0 && uniqueRelationshipValues.length <= 3
+      ? {
+          state: "answered",
+          items: uniqueRelationshipValues.map((value) => ({
+            value,
+            importance: 1,
+          })),
+        }
+      : { state: "missing" },
     interests: { state: "missing" },
     lifestyle: {},
     communication: {},
@@ -161,12 +194,24 @@ export function adaptRealQuestionnaireParticipant(
     profession: typeof profession === "string" && profession.length > 0
       ? { state: "answered", value: profession }
       : { state: "missing" },
+    ...(scoringMode ? {
+      familyFuture: {
+        childrenPlan: valueAnswer(questionnaire.matchingSignals.childrenPlan),
+        marriageView: valueAnswer(questionnaire.matchingSignals.marriageView),
+      },
+      lifestyleCategories: {
+        socialStyle: valueAnswer(questionnaire.matchingSignals.socialStyle),
+        dateStyle: valueAnswer(questionnaire.matchingSignals.dateStyle),
+        holidayStyle: valueAnswer(questionnaire.matchingSignals.holidayStyle),
+      },
+    } : {}),
   };
 
   const participant: RawParticipantInput = {
     participantId,
     eventId,
     questionnaireVersion: REAL_QUESTIONNAIRE_SCHEMA_VERSION,
+    ...(participantScoringMode === undefined ? {} : { scoringMode: participantScoringMode }),
     gender: gender as Gender,
     age: age as number,
     status: context.status,

@@ -96,10 +96,19 @@ export interface RawDealBreakerRule {
 export interface RawQuestionnaireAnswers {
   readonly relationshipIntent?: RawCategoricalMatchAnswer;
   readonly familyPlan?: RawCategoricalMatchAnswer;
+  readonly familyFuture?: {
+    readonly childrenPlan?: RawValueAnswer<string>;
+    readonly marriageView?: RawValueAnswer<string>;
+  };
   readonly values?: RawWeightedTagsAnswer;
   readonly selfQualities?: RawTagsAnswer;
   readonly desiredQualities?: RawWeightedTagsAnswer;
   readonly lifestyle?: Readonly<Record<string, RawScaleMatchAnswer>>;
+  readonly lifestyleCategories?: {
+    readonly socialStyle?: RawValueAnswer<string>;
+    readonly dateStyle?: RawValueAnswer<string>;
+    readonly holidayStyle?: RawValueAnswer<string>;
+  };
   readonly interests?: RawWeightedTagsAnswer;
   readonly communication?: Readonly<Record<string, RawScaleMatchAnswer>>;
   readonly profession?: RawValueAnswer<string>;
@@ -109,6 +118,8 @@ export interface RawParticipantInput {
   readonly participantId: string;
   readonly eventId: string;
   readonly questionnaireVersion: string;
+  /** Absent for historical input; opt-in scoring input must declare its mode. */
+  readonly scoringMode?: MatchingConfig["scoringMode"];
   readonly gender: string;
   readonly age: number | string;
   readonly status: string;
@@ -181,10 +192,12 @@ export interface NormalizedParticipant {
   readonly answers: {
     readonly relationshipIntent: NormalizedCategoricalMatchAnswer;
     readonly familyPlan: NormalizedCategoricalMatchAnswer;
+    readonly familyFuture?: Readonly<Record<FamilyFutureKey, NormalizedValueAnswer<string>>>;
     readonly values: NormalizedWeightedTagsAnswer;
     readonly selfQualities: NormalizedTagsAnswer;
     readonly desiredQualities: NormalizedWeightedTagsAnswer;
     readonly lifestyle: Readonly<Record<string, NormalizedScaleMatchAnswer>>;
+    readonly lifestyleCategories?: Readonly<Record<LifestyleCategoryKey, NormalizedValueAnswer<string>>>;
     readonly interests: NormalizedWeightedTagsAnswer;
     readonly communication: Readonly<Record<string, NormalizedScaleMatchAnswer>>;
     readonly profession: NormalizedValueAnswer<string>;
@@ -201,9 +214,12 @@ export interface CanonicalCatalog {
   readonly lifestyleKeys: readonly string[];
   readonly communicationKeys: readonly string[];
   readonly facts: Readonly<Record<string, FactDefinition>>;
+  readonly familyFutureCategories?: Readonly<Record<FamilyFutureKey, readonly string[]>>;
+  readonly lifestyleCategories?: Readonly<Record<LifestyleCategoryKey, readonly string[]>>;
 }
 
 export interface NormalizationConfig {
+  readonly scoringMode?: "real-v1-scoring";
   readonly version: string;
   readonly questionnaireVersion: string;
   readonly aliases: Readonly<Record<string, string>>;
@@ -214,7 +230,23 @@ export type CompatibilityMatrix = Readonly<
   Record<string, Readonly<Record<string, ScoreBps>>>
 >;
 
+export type FamilyFutureKey = "childrenPlan" | "marriageView";
+export type LifestyleCategoryKey = "socialStyle" | "dateStyle" | "holidayStyle";
+
+export interface CategoricalSubdimensionConfig<Key extends string> {
+  readonly subweightsBps: Readonly<Record<Key, WeightBps>>;
+  readonly matrices: Readonly<Record<Key, CompatibilityMatrix>>;
+}
+
+export interface RealV1ScoringConfig {
+  readonly valuesMetric: "sorensen-dice";
+  readonly familyFuture: CategoricalSubdimensionConfig<FamilyFutureKey>;
+  readonly lifestyle: CategoricalSubdimensionConfig<LifestyleCategoryKey>;
+}
+
 export interface MatchingConfig {
+  readonly scoringMode?: "real-v1-scoring";
+  readonly realV1Scoring?: RealV1ScoringConfig;
   readonly configId: string;
   readonly algorithmVersion: string;
   readonly weights: Readonly<Record<DimensionKey, WeightBps>>;
