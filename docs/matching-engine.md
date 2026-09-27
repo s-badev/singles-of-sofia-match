@@ -30,6 +30,8 @@ const result = runPreEventMatching({
 
 The example uses the historical synthetic/default configuration. The separate opt-in `real-v1-scoring` adapter/configuration path scores approved canonical real-questionnaire signals after Bulgarian label normalization. The engine still does not parse Google Sheets headers or Tally payloads.
 
+For an in-memory event cohort of full `real-v1` normalization results, [`runRealV1EventMatching()`](event-matching-orchestration.md) coordinates the scoring-mode adapter, fixed config pair, privacy-safe intake diagnostics, and this runner. It leaves the direct engine API unchanged.
+
 The result contains:
 
 - every constraint-eligible pair, including directional scores, harmonic mutual score, separate directional coverage, dimension breakdowns, weighted contributions, warnings, and version metadata

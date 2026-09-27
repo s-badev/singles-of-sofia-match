@@ -5,7 +5,7 @@
   <img src="https://img.shields.io/badge/Next.js-App-000000?logo=next.js&logoColor=white" alt="Next.js" />
   <img src="https://img.shields.io/badge/Matching-Deterministic-6C63FF" alt="Deterministic Matching" />
   <img src="https://img.shields.io/badge/Scoring-Explainable-2E8B57" alt="Explainable Scoring" />
-  <img src="https://img.shields.io/badge/Tests-366%20Passing-brightgreen" alt="366 Passing Tests" />
+  <img src="https://img.shields.io/badge/Tests-386%20Passing-brightgreen" alt="386 Passing Tests" />
   <img src="https://img.shields.io/badge/AI%20Matching-None-orange" alt="No AI Matching" />
   <img src="https://img.shields.io/badge/Status-Active%20Development-blue" alt="Active Development" />
 </p>
@@ -165,6 +165,8 @@ phase1-real-v1-safe-v1
 ```
 
 Approved Q10/Q12/Family/Lifestyle scoring is an explicit opt-in adapter mode paired with the separate `phase1-real-v1-scoring-v1` configuration. Existing two-argument adapter calls and safe/default configurations retain their historical behavior.
+
+For a complete in-memory event cohort, [`runRealV1EventMatching()`](docs/event-matching-orchestration.md) coordinates that scoring-mode adapter and the existing runner. It reports partial participant intake separately from engine exclusions, without parsing Sheets or Tally data.
 
 ---
 
@@ -363,9 +365,10 @@ Latest verified baseline:
 ```text
 Questionnaire tests: 264
 Adapter tests:       28
-Matching tests:      74
+Matching tests:      75
+Event matching:      19
 --------------------------------
-Total:              366 passing
+Total:              386 passing
 ```
 
 Run the full verification suite:
@@ -477,6 +480,12 @@ Defines:
 - explainability rules;
 - deferred scoring decisions.
 
+### Event Matching Orchestration
+
+[`docs/event-matching-orchestration.md`](docs/event-matching-orchestration.md)
+
+Defines the in-memory event input/output contract, partial intake failures, fixed scoring config, privacy boundary, and reuse of the Phase 1 runner.
+
 ---
 
 ## 🗺️ Roadmap
@@ -496,7 +505,8 @@ Defines:
 - Safe `real-v1` configuration
 - Approved real-questionnaire scoring contract
 - Opt-in real-questionnaire scoring implementation
-- 366-test verified baseline
+- Event matching orchestration
+- 386-test verified baseline
 
 ### 🔄 In Progress
 

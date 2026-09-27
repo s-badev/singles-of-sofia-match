@@ -53,6 +53,31 @@ function getOnlyPair(participants: readonly RawParticipantInput[]): PairEvaluati
   return result.eligiblePairs[0];
 }
 
+describe("opaque participant IDs in rankings", () => {
+  it("preserves prototype-sensitive IDs as own enumerable ranking entries", () => {
+    const result = runPreEventMatching(makeInput([
+      makeParticipant("__proto__", "woman"),
+      makeParticipant("constructor", "man"),
+      makeParticipant("ordinary", "man"),
+    ]));
+
+    expect(result.metadata.participantCount).toBe(3);
+    expect(result.eligiblePairs).toHaveLength(2);
+    expect(result.rankings["__proto__"]).toMatchObject({
+      participantId: "__proto__",
+      totalEligibleCandidates: 2,
+    });
+    expect(Object.hasOwn(result.rankings, "__proto__")).toBe(true);
+    expect(Object.entries(result.rankings).map(([id]) => id)).toEqual([
+      "__proto__", "constructor", "ordinary",
+    ]);
+    expect(JSON.parse(JSON.stringify(result)).rankings["__proto__"].participantId).toBe("__proto__");
+    expect(Object.getPrototypeOf(result.rankings)).toBe(Object.prototype);
+    expect(Object.entries(result.rankings).find(([id]) => id === "constructor")?.[1].participantId).toBe("constructor");
+    expect(result.rankings.ordinary.participantId).toBe("ordinary");
+  });
+});
+
 function getDimension(
   pair: PairEvaluation,
   direction: "aToB" | "bToA",

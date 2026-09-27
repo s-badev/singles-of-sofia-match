@@ -551,7 +551,7 @@ function buildRankings(
   eligiblePairs: readonly PairEvaluation[],
   topN: number,
 ): Readonly<Record<string, ParticipantRanking>> {
-  const rankings: Record<string, ParticipantRanking> = {};
+  const rankings = new Map<string, ParticipantRanking>();
 
   for (const participant of participants) {
     const candidates = eligiblePairs
@@ -574,7 +574,7 @@ function buildRankings(
           ),
       );
 
-    rankings[participant.participantId] = {
+    rankings.set(participant.participantId, {
       participantId: participant.participantId,
       requestedTopN: topN,
       totalEligibleCandidates: candidates.length,
@@ -582,11 +582,11 @@ function buildRankings(
         ...candidate,
         rank: index + 1,
       })),
-    };
+    });
   }
 
   return Object.fromEntries(
-    Object.entries(rankings).sort(([left], [right]) =>
+    [...rankings.entries()].sort(([left], [right]) =>
       compareCanonicalStrings(left, right),
     ),
   );
