@@ -1,3 +1,4 @@
+import { ALL_DIMENSIONS } from "./types";
 import type {
   CompatibilityMatrix,
   CategoricalSubdimensionConfig,
@@ -17,12 +18,160 @@ import type {
 } from "./types";
 import { clampScore, compareCanonicalStrings, roundHalfUp } from "./utils";
 
+const SHARED_REASON = {
+  answerMissing: "ANSWER_MISSING",
+  professionZeroWeight: "PROFESSION_ZERO_WEIGHT",
+} as const;
+
+const CATEGORICAL_PREFIX = {
+  relationshipIntent: "RELATIONSHIP_INTENT",
+  familyPlan: "FAMILY_PLAN",
+} as const;
+const CATEGORICAL_SUFFIXES = [
+  "NOT_APPLICABLE", "NO_PREFERENCE", "CANDIDATE_MISSING", "SUBJECT_MISSING",
+  "EXACT", "COMPATIBLE", "MISMATCH",
+] as const;
+type CategoricalSuffix = (typeof CATEGORICAL_SUFFIXES)[number];
+function categoricalReason<
+  D extends keyof typeof CATEGORICAL_PREFIX,
+  S extends CategoricalSuffix,
+>(dimension: D, suffix: S): `${(typeof CATEGORICAL_PREFIX)[D]}_${S}` {
+  return `${CATEGORICAL_PREFIX[dimension]}_${suffix}`;
+}
+const categoricalReasons = (dimension: keyof typeof CATEGORICAL_PREFIX) => [
+  SHARED_REASON.answerMissing,
+  ...CATEGORICAL_SUFFIXES.map((suffix) => categoricalReason(dimension, suffix)),
+];
+
+const TAG_PREFIX = { values: "VALUE", interests: "INTEREST" } as const;
+const TAG_SUFFIXES = [
+  "NOT_APPLICABLE", "NO_PREFERENCE", "ANSWER_MISSING", "NO_PRIORITIES",
+  "SHARED", "NOT_SHARED",
+] as const;
+type TagSuffix = (typeof TAG_SUFFIXES)[number];
+function tagReason<D extends keyof typeof TAG_PREFIX, S extends TagSuffix>(
+  dimension: D,
+  suffix: S,
+): `${(typeof TAG_PREFIX)[D]}_${S}` {
+  return `${TAG_PREFIX[dimension]}_${suffix}`;
+}
+const tagReasons = (dimension: keyof typeof TAG_PREFIX) => [
+  SHARED_REASON.answerMissing,
+  ...TAG_SUFFIXES.map((suffix) => tagReason(dimension, suffix)),
+];
+
+const SCALE_PREFIX = { lifestyle: "LIFESTYLE", communication: "COMMUNICATION" } as const;
+const SCALE_SUFFIXES = [
+  "SUBFIELD_NOT_APPLICABLE", "NO_PREFERENCE", "CANDIDATE_MISSING",
+  "SUBJECT_MISSING", "WITHIN_RANGE", "DISTANCE",
+] as const;
+type ScaleSuffix = (typeof SCALE_SUFFIXES)[number];
+function scaleReason<D extends keyof typeof SCALE_PREFIX, S extends ScaleSuffix>(
+  dimension: D,
+  suffix: S,
+): `${(typeof SCALE_PREFIX)[D]}_${S}` {
+  return `${SCALE_PREFIX[dimension]}_${suffix}`;
+}
+const scaleReasons = (dimension: keyof typeof SCALE_PREFIX) => [
+  SHARED_REASON.answerMissing,
+  ...SCALE_SUFFIXES.map((suffix) => scaleReason(dimension, suffix)),
+];
+
+const DESIRED_REASON = {
+  notApplicable: "DESIRED_QUALITY_NOT_APPLICABLE",
+  noPreference: "DESIRED_QUALITY_NO_PREFERENCE",
+  answerMissing: "DESIRED_QUALITY_ANSWER_MISSING",
+  noPriorities: "DESIRED_QUALITY_NO_PRIORITIES",
+  present: "DESIRED_QUALITY_PRESENT",
+  notPresent: "DESIRED_QUALITY_NOT_PRESENT",
+} as const;
+const desiredReasons = [SHARED_REASON.answerMissing, ...Object.values(DESIRED_REASON)];
+
+const REAL_REASON = {
+  relationship: {
+    same: "RELATIONSHIP_INTENT_SAME",
+    uncertain: "RELATIONSHIP_INTENT_UNCERTAIN",
+    conflict: "RELATIONSHIP_INTENT_CONFLICT",
+  },
+  values: {
+    allShared: "VALUES_ALL_SHARED",
+    noneShared: "VALUES_NONE_SHARED",
+    partiallyShared: "VALUES_PARTIALLY_SHARED",
+  },
+  socialStyle: {
+    same: "SOCIAL_STYLE_SAME",
+    middleDifference: "SOCIAL_STYLE_MIDDLE_DIFFERENCE",
+    different: "SOCIAL_STYLE_DIFFERENT",
+  },
+  dateStyle: { same: "DATE_STYLE_SAME", different: "DATE_STYLE_DIFFERENT" },
+  holidayStyle: { same: "HOLIDAY_STYLE_SAME", different: "HOLIDAY_STYLE_DIFFERENT" },
+  childrenPlan: {
+    aligned: "CHILDREN_PLAN_ALIGNED",
+    timingDifference: "CHILDREN_PLAN_TIMING_DIFFERENCE",
+    uncertain: "CHILDREN_PLAN_UNCERTAIN",
+    majorDifference: "CHILDREN_PLAN_MAJOR_DIFFERENCE",
+  },
+  marriageView: { same: "MARRIAGE_VIEW_SAME", different: "MARRIAGE_VIEW_DIFFERENT" },
+} as const;
+
+function freezeReasonCatalog<T extends Record<string, Record<string, readonly string[]>>>(catalog: T): T {
+  for (const dimensions of Object.values(catalog)) {
+    for (const codes of Object.values(dimensions)) Object.freeze(codes);
+    Object.freeze(dimensions);
+  }
+  return Object.freeze(catalog);
+}
+
+/** Finite reason vocabulary, owned by the scorer and partitioned by mode/dimension. */
+export const MATCHING_DIMENSION_REASON_CODES = freezeReasonCatalog({
+  legacy: {
+    relationshipIntent: categoricalReasons("relationshipIntent"),
+    values: tagReasons("values"),
+    familyPlan: categoricalReasons("familyPlan"),
+    desiredQualities: desiredReasons,
+    lifestyle: scaleReasons("lifestyle"),
+    interests: tagReasons("interests"),
+    communication: scaleReasons("communication"),
+    profession: [SHARED_REASON.professionZeroWeight],
+  },
+  "real-v1-scoring": {
+    relationshipIntent: [SHARED_REASON.answerMissing, ...Object.values(REAL_REASON.relationship)],
+    values: [SHARED_REASON.answerMissing, ...Object.values(REAL_REASON.values)],
+    familyPlan: [SHARED_REASON.answerMissing, ...Object.values(REAL_REASON.childrenPlan),
+      ...Object.values(REAL_REASON.marriageView)],
+    desiredQualities: desiredReasons,
+    lifestyle: [SHARED_REASON.answerMissing, ...Object.values(REAL_REASON.socialStyle),
+      ...Object.values(REAL_REASON.dateStyle), ...Object.values(REAL_REASON.holidayStyle)],
+    interests: [SHARED_REASON.answerMissing],
+    communication: [SHARED_REASON.answerMissing],
+    profession: [SHARED_REASON.professionZeroWeight],
+  },
+} as const satisfies Record<"legacy" | "real-v1-scoring", Record<DimensionKey, readonly string[]>>);
+
+type ReasonCatalog = typeof MATCHING_DIMENSION_REASON_CODES;
+type MatchingReasonCode =
+  | ReasonCatalog["legacy"][DimensionKey][number]
+  | ReasonCatalog["real-v1-scoring"][DimensionKey][number];
+
+export function isMatchingDimensionReasonCode(
+  dimension: unknown,
+  mode: unknown,
+  code: unknown,
+): boolean {
+  return typeof dimension === "string" &&
+    (ALL_DIMENSIONS as readonly string[]).includes(dimension) &&
+    (mode === "legacy" || mode === "real-v1-scoring") &&
+    typeof code === "string" &&
+    (MATCHING_DIMENSION_REASON_CODES[mode][dimension as DimensionKey] as readonly string[])
+      .includes(code);
+}
+
 interface DimensionResult {
   readonly dimension: DimensionKey;
   readonly applicable: boolean;
   readonly scoreBps: ScoreBps | null;
   readonly coverageBps: ScoreBps;
-  readonly reasonCodes: readonly string[];
+  readonly reasonCodes: readonly MatchingReasonCode[];
   readonly evidence: readonly EvidenceItem[];
 }
 
@@ -37,17 +186,13 @@ function scoreCategorical(
   candidate: NormalizedCategoricalMatchAnswer,
   matrix: CompatibilityMatrix,
 ): DimensionResult {
-  const prefix = dimension === "relationshipIntent"
-    ? "RELATIONSHIP_INTENT"
-    : "FAMILY_PLAN";
-
   if (subject.preference.state === "not_applicable") {
     return {
       dimension,
       applicable: false,
       scoreBps: null,
       coverageBps: 0,
-      reasonCodes: [`${prefix}_NOT_APPLICABLE`],
+      reasonCodes: [categoricalReason(dimension, "NOT_APPLICABLE")],
       evidence: [],
     };
   }
@@ -58,7 +203,7 @@ function scoreCategorical(
       applicable: false,
       scoreBps: null,
       coverageBps: 0,
-      reasonCodes: [`${prefix}_NOT_APPLICABLE`],
+      reasonCodes: [categoricalReason(dimension, "NOT_APPLICABLE")],
       evidence: [],
     };
   }
@@ -69,7 +214,7 @@ function scoreCategorical(
       applicable: true,
       scoreBps: 10_000,
       coverageBps: 10_000,
-      reasonCodes: [`${prefix}_NO_PREFERENCE`],
+      reasonCodes: [categoricalReason(dimension, "NO_PREFERENCE")],
       evidence: [],
     };
   }
@@ -80,7 +225,7 @@ function scoreCategorical(
       applicable: true,
       scoreBps: null,
       coverageBps: 0,
-      reasonCodes: ["ANSWER_MISSING", `${prefix}_CANDIDATE_MISSING`],
+      reasonCodes: [SHARED_REASON.answerMissing, categoricalReason(dimension, "CANDIDATE_MISSING")],
       evidence: [],
     };
   }
@@ -94,10 +239,10 @@ function scoreCategorical(
       coverageBps: 10_000,
       reasonCodes: [
         score === 10_000
-          ? `${prefix}_EXACT`
+          ? categoricalReason(dimension, "EXACT")
           : score > 0
-            ? `${prefix}_COMPATIBLE`
-            : `${prefix}_MISMATCH`,
+            ? categoricalReason(dimension, "COMPATIBLE")
+            : categoricalReason(dimension, "MISMATCH"),
       ],
       evidence: [
         { key: "candidateValue", value: candidate.self.value },
@@ -112,7 +257,7 @@ function scoreCategorical(
       applicable: false,
       scoreBps: null,
       coverageBps: 0,
-      reasonCodes: [`${prefix}_NOT_APPLICABLE`],
+      reasonCodes: [categoricalReason(dimension, "NOT_APPLICABLE")],
       evidence: [],
     };
   }
@@ -123,7 +268,7 @@ function scoreCategorical(
       applicable: true,
       scoreBps: null,
       coverageBps: 0,
-      reasonCodes: ["ANSWER_MISSING", `${prefix}_SUBJECT_MISSING`],
+      reasonCodes: [SHARED_REASON.answerMissing, categoricalReason(dimension, "SUBJECT_MISSING")],
       evidence: [],
     };
   }
@@ -136,10 +281,10 @@ function scoreCategorical(
     coverageBps: 10_000,
     reasonCodes: [
       subject.self.value === candidate.self.value
-        ? `${prefix}_EXACT`
+        ? categoricalReason(dimension, "EXACT")
         : score > 0
-          ? `${prefix}_COMPATIBLE`
-          : `${prefix}_MISMATCH`,
+          ? categoricalReason(dimension, "COMPATIBLE")
+          : categoricalReason(dimension, "MISMATCH"),
     ],
     evidence: [
       { key: "subjectValue", value: subject.self.value },
@@ -154,15 +299,13 @@ function scoreWeightedTagOverlap(
   subject: NormalizedWeightedTagsAnswer,
   candidate: NormalizedWeightedTagsAnswer,
 ): DimensionResult {
-  const prefix = dimension === "values" ? "VALUE" : "INTEREST";
-
   if (subject.state === "not_applicable" || candidate.state === "not_applicable") {
     return {
       dimension,
       applicable: false,
       scoreBps: null,
       coverageBps: 0,
-      reasonCodes: [`${prefix}_NOT_APPLICABLE`],
+      reasonCodes: [tagReason(dimension, "NOT_APPLICABLE")],
       evidence: [],
     };
   }
@@ -173,7 +316,7 @@ function scoreWeightedTagOverlap(
       applicable: true,
       scoreBps: 10_000,
       coverageBps: 10_000,
-      reasonCodes: [`${prefix}_NO_PREFERENCE`],
+      reasonCodes: [tagReason(dimension, "NO_PREFERENCE")],
       evidence: [],
     };
   }
@@ -184,7 +327,7 @@ function scoreWeightedTagOverlap(
       applicable: true,
       scoreBps: null,
       coverageBps: 0,
-      reasonCodes: ["ANSWER_MISSING", `${prefix}_ANSWER_MISSING`],
+      reasonCodes: [SHARED_REASON.answerMissing, tagReason(dimension, "ANSWER_MISSING")],
       evidence: [],
     };
   }
@@ -199,7 +342,7 @@ function scoreWeightedTagOverlap(
       applicable: true,
       scoreBps: 10_000,
       coverageBps: 10_000,
-      reasonCodes: [`${prefix}_NO_PRIORITIES`],
+      reasonCodes: [tagReason(dimension, "NO_PRIORITIES")],
       evidence: [],
     };
   }
@@ -217,7 +360,7 @@ function scoreWeightedTagOverlap(
     applicable: true,
     scoreBps: score,
     coverageBps: 10_000,
-    reasonCodes: [shared.length > 0 ? `${prefix}_SHARED` : `${prefix}_NOT_SHARED`],
+    reasonCodes: [shared.length > 0 ? tagReason(dimension, "SHARED") : tagReason(dimension, "NOT_SHARED")],
     evidence: [
       { key: "shared", value: shared.map((item) => item.value) },
       { key: "sharedImportance", value: sharedImportance },
@@ -232,7 +375,7 @@ function unavailableRealDimension(dimension: DimensionKey): DimensionResult {
     applicable: true,
     scoreBps: null,
     coverageBps: 0,
-    reasonCodes: ["ANSWER_MISSING"],
+    reasonCodes: [SHARED_REASON.answerMissing],
     evidence: [],
   };
 }
@@ -252,10 +395,10 @@ function scoreRealRelationshipIntent(
   }
   const reasonCode = subject.self.value === "not_sure" ||
     candidate.self.value === "not_sure"
-    ? "RELATIONSHIP_INTENT_UNCERTAIN"
+    ? REAL_REASON.relationship.uncertain
     : subject.self.value === candidate.self.value
-      ? "RELATIONSHIP_INTENT_SAME"
-      : "RELATIONSHIP_INTENT_CONFLICT";
+      ? REAL_REASON.relationship.same
+      : REAL_REASON.relationship.conflict;
   return {
     dimension,
     applicable: true,
@@ -293,47 +436,49 @@ function scoreRealValues(
     scoreBps,
     coverageBps: 10_000,
     reasonCodes: [scoreBps === 10_000
-      ? "VALUES_ALL_SHARED"
+      ? REAL_REASON.values.allShared
       : scoreBps === 0
-        ? "VALUES_NONE_SHARED"
-        : "VALUES_PARTIALLY_SHARED"],
+        ? REAL_REASON.values.noneShared
+        : REAL_REASON.values.partiallyShared],
     evidence: [{ key: "shared", value: shared }],
   };
 }
 
 function realSubdimensionReason(
-  key: string,
+  key: "socialStyle" | "dateStyle" | "holidayStyle" | "childrenPlan" | "marriageView",
   subject: string,
   candidate: string,
-): string {
+): MatchingReasonCode {
   if (key === "socialStyle") {
     return subject === candidate
-      ? "SOCIAL_STYLE_SAME"
+      ? REAL_REASON.socialStyle.same
       : subject === "middle" || candidate === "middle"
-        ? "SOCIAL_STYLE_MIDDLE_DIFFERENCE"
-        : "SOCIAL_STYLE_DIFFERENT";
+        ? REAL_REASON.socialStyle.middleDifference
+        : REAL_REASON.socialStyle.different;
   }
   if (key === "dateStyle") {
-    return subject === candidate ? "DATE_STYLE_SAME" : "DATE_STYLE_DIFFERENT";
+    return subject === candidate ? REAL_REASON.dateStyle.same : REAL_REASON.dateStyle.different;
   }
   if (key === "holidayStyle") {
-    return subject === candidate ? "HOLIDAY_STYLE_SAME" : "HOLIDAY_STYLE_DIFFERENT";
+    return subject === candidate ? REAL_REASON.holidayStyle.same : REAL_REASON.holidayStyle.different;
   }
   if (key === "childrenPlan") {
     if (subject === "not_sure" || candidate === "not_sure") {
-      return "CHILDREN_PLAN_UNCERTAIN";
+      return REAL_REASON.childrenPlan.uncertain;
     }
     if (subject === candidate) {
-      return "CHILDREN_PLAN_ALIGNED";
+      return REAL_REASON.childrenPlan.aligned;
     }
     return subject === "do_not_want" || candidate === "do_not_want"
-      ? "CHILDREN_PLAN_MAJOR_DIFFERENCE"
-      : "CHILDREN_PLAN_TIMING_DIFFERENCE";
+      ? REAL_REASON.childrenPlan.majorDifference
+      : REAL_REASON.childrenPlan.timingDifference;
   }
-  return subject === candidate ? "MARRIAGE_VIEW_SAME" : "MARRIAGE_VIEW_DIFFERENT";
+  return subject === candidate ? REAL_REASON.marriageView.same : REAL_REASON.marriageView.different;
 }
 
-function scoreRealSubdimensions<Key extends string>(
+function scoreRealSubdimensions<
+  Key extends "socialStyle" | "dateStyle" | "holidayStyle" | "childrenPlan" | "marriageView",
+>(
   dimension: "familyPlan" | "lifestyle",
   keys: readonly Key[],
   subject: Readonly<Record<Key, NormalizedValueAnswer<string>>> | undefined,
@@ -342,18 +487,18 @@ function scoreRealSubdimensions<Key extends string>(
 ): DimensionResult {
   let coverageBps = 0;
   let weightedScore = 0;
-  const reasons: string[] = [];
+  const reasons: MatchingReasonCode[] = [];
   const evidence: EvidenceItem[] = [];
   for (const key of keys) {
     const left = subject?.[key];
     const right = candidate?.[key];
     if (left?.state !== "answered" || right?.state !== "answered") {
-      reasons.push("ANSWER_MISSING");
+      reasons.push(SHARED_REASON.answerMissing);
       continue;
     }
     const subscore = config.matrices[key][left.value]?.[right.value];
     if (subscore === undefined) {
-      reasons.push("ANSWER_MISSING");
+      reasons.push(SHARED_REASON.answerMissing);
       continue;
     }
     const subweight = config.subweightsBps[key];
@@ -388,7 +533,7 @@ function scoreDesiredQualities(
       applicable: false,
       scoreBps: null,
       coverageBps: 0,
-      reasonCodes: ["DESIRED_QUALITY_NOT_APPLICABLE"],
+      reasonCodes: [DESIRED_REASON.notApplicable],
       evidence: [],
     };
   }
@@ -399,7 +544,7 @@ function scoreDesiredQualities(
       applicable: true,
       scoreBps: 10_000,
       coverageBps: 10_000,
-      reasonCodes: ["DESIRED_QUALITY_NO_PREFERENCE"],
+      reasonCodes: [DESIRED_REASON.noPreference],
       evidence: [],
     };
   }
@@ -410,7 +555,7 @@ function scoreDesiredQualities(
       applicable: true,
       scoreBps: null,
       coverageBps: 0,
-      reasonCodes: ["ANSWER_MISSING", "DESIRED_QUALITY_ANSWER_MISSING"],
+      reasonCodes: [SHARED_REASON.answerMissing, DESIRED_REASON.answerMissing],
       evidence: [],
     };
   }
@@ -425,7 +570,7 @@ function scoreDesiredQualities(
       applicable: true,
       scoreBps: 10_000,
       coverageBps: 10_000,
-      reasonCodes: ["DESIRED_QUALITY_NO_PRIORITIES"],
+      reasonCodes: [DESIRED_REASON.noPriorities],
       evidence: [],
     };
   }
@@ -445,8 +590,8 @@ function scoreDesiredQualities(
     coverageBps: 10_000,
     reasonCodes: [
       present.length > 0
-        ? "DESIRED_QUALITY_PRESENT"
-        : "DESIRED_QUALITY_NOT_PRESENT",
+        ? DESIRED_REASON.present
+        : DESIRED_REASON.notPresent,
     ],
     evidence: [
       { key: "present", value: present.map((item) => item.value) },
@@ -467,9 +612,8 @@ function scoreScaleDimension(
   candidate: Readonly<Record<string, NormalizedScaleMatchAnswer>>,
   keys: readonly string[],
 ): DimensionResult {
-  const prefix = dimension === "lifestyle" ? "LIFESTYLE" : "COMMUNICATION";
   const subScores: number[] = [];
-  const reasonCodes: string[] = [];
+  const reasonCodes: MatchingReasonCode[] = [];
   const evidence: EvidenceItem[] = [];
   let applicableCount = 0;
 
@@ -483,7 +627,7 @@ function scoreScaleDimension(
       (subjectAnswer.preference.state === "missing" &&
         subjectAnswer.self.state === "not_applicable")
     ) {
-      reasonCodes.push(`${prefix}_SUBFIELD_NOT_APPLICABLE`);
+      reasonCodes.push(scaleReason(dimension, "SUBFIELD_NOT_APPLICABLE"));
       continue;
     }
 
@@ -491,13 +635,13 @@ function scoreScaleDimension(
 
     if (subjectAnswer.preference.state === "no_preference") {
       subScores.push(10_000);
-      reasonCodes.push(`${prefix}_NO_PREFERENCE`);
+      reasonCodes.push(scaleReason(dimension, "NO_PREFERENCE"));
       evidence.push({ key: `${key}.scoreBps`, value: 10_000 });
       continue;
     }
 
     if (candidateAnswer.self.state !== "answered") {
-      reasonCodes.push("ANSWER_MISSING", `${prefix}_CANDIDATE_MISSING`);
+      reasonCodes.push(SHARED_REASON.answerMissing, scaleReason(dimension, "CANDIDATE_MISSING"));
       continue;
     }
 
@@ -507,7 +651,7 @@ function scoreScaleDimension(
       minimum = subjectAnswer.preference.min;
       maximum = subjectAnswer.preference.max;
     } else {
-      reasonCodes.push("ANSWER_MISSING", `${prefix}_SUBJECT_MISSING`);
+      reasonCodes.push(SHARED_REASON.answerMissing, scaleReason(dimension, "SUBJECT_MISSING"));
       continue;
     }
 
@@ -515,8 +659,8 @@ function scoreScaleDimension(
     subScores.push(score);
     reasonCodes.push(
       score === 10_000
-        ? `${prefix}_WITHIN_RANGE`
-        : `${prefix}_DISTANCE`,
+        ? scaleReason(dimension, "WITHIN_RANGE")
+        : scaleReason(dimension, "DISTANCE"),
     );
     evidence.push(
       { key: `${key}.candidateValue`, value: candidateAnswer.self.value },
@@ -682,7 +826,7 @@ export function scoreDirection(
       applicable: false,
       scoreBps: null,
       coverageBps: 0,
-      reasonCodes: ["PROFESSION_ZERO_WEIGHT"],
+      reasonCodes: [SHARED_REASON.professionZeroWeight],
       evidence: [],
     },
   ];

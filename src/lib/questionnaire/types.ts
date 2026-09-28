@@ -73,17 +73,42 @@ export interface NormalizedRealQuestionnaire {
 
 export type QuestionnaireDiagnosticSeverity = "error" | "warning";
 
-export type QuestionnaireDiagnosticCode =
-  | "INVALID_RESPONSE_TYPE"
-  | "REQUIRED_FIELD_MISSING"
-  | "INVALID_FIELD_TYPE"
-  | "INVALID_INTEGER"
-  | "INTEGER_OUT_OF_RANGE"
-  | "UNKNOWN_OPTION"
-  | "INVALID_MULTI_SELECT_ITEM"
-  | "DUPLICATE_SELECTION_COLLAPSED"
-  | "SELECTION_LIMIT_EXCEEDED"
-  | "Q11_ZERO_RANGE_AMBIGUITY";
+/** Codes emitted by the real-v1 questionnaire normalizer. */
+export const QUESTIONNAIRE_DIAGNOSTIC_CODES = Object.freeze([
+  "INVALID_RESPONSE_TYPE", "REQUIRED_FIELD_MISSING", "INVALID_FIELD_TYPE",
+  "INVALID_INTEGER", "INTEGER_OUT_OF_RANGE", "UNKNOWN_OPTION",
+  "INVALID_MULTI_SELECT_ITEM", "DUPLICATE_SELECTION_COLLAPSED",
+  "SELECTION_LIMIT_EXCEEDED", "Q11_ZERO_RANGE_AMBIGUITY",
+] as const);
+export type QuestionnaireDiagnosticCode = (typeof QUESTIONNAIRE_DIAGNOSTIC_CODES)[number];
+
+export const QUESTIONNAIRE_DIAGNOSTIC_FIELDS = Object.freeze([
+  "name", "email", "socialHandle", "gender", "age", "height",
+  "threeWordDescription", "profession", "hobbies", "relationshipIntention",
+  "sharedInterestsImportance", "relationshipValues", "desiredPartnerQualities",
+  "socialStyle", "childrenPlan", "affectionExpression", "selfDescribedQualities",
+  "biggestRedFlag", "perfectDateNight", "holidayPreference", "marriageView",
+] as const);
+export const QUESTIONNAIRE_MULTI_SELECT_FIELDS = Object.freeze([
+  "relationshipValues", "desiredPartnerQualities", "selfDescribedQualities",
+] as const);
+
+const questionnaireCodeSet: ReadonlySet<string> = new Set(QUESTIONNAIRE_DIAGNOSTIC_CODES);
+const questionnaireFieldSet: ReadonlySet<string> = new Set(QUESTIONNAIRE_DIAGNOSTIC_FIELDS);
+const questionnaireMultiSelectSet: ReadonlySet<string> = new Set(QUESTIONNAIRE_MULTI_SELECT_FIELDS);
+
+export function isQuestionnaireDiagnosticCode(value: unknown): value is QuestionnaireDiagnosticCode {
+  return typeof value === "string" && questionnaireCodeSet.has(value);
+}
+
+/** Only root, known fields, and indexed multi-select items can be emitted. */
+export function isQuestionnaireDiagnosticPath(value: unknown): value is string {
+  if (value === "$") return true;
+  if (typeof value !== "string") return false;
+  if (questionnaireFieldSet.has(value)) return true;
+  const match = /^(relationshipValues|desiredPartnerQualities|selfDescribedQualities)\[(0|[1-9]\d*)\]$/.exec(value);
+  return match !== null && questionnaireMultiSelectSet.has(match[1]);
+}
 
 export interface QuestionnaireDiagnostic {
   readonly severity: QuestionnaireDiagnosticSeverity;

@@ -21,8 +21,10 @@ export interface RealV1EventMatchingInput {
   readonly participants: readonly RealV1EventParticipantRecord[];
 }
 
+export const EVENT_INTAKE_DIAGNOSTIC_CODES = Object.freeze(["INVALID_QUESTIONNAIRE_RESULT"] as const);
+
 export type EventIntakeDiagnosticCode =
-  | "INVALID_QUESTIONNAIRE_RESULT"
+  | (typeof EVENT_INTAKE_DIAGNOSTIC_CODES)[number]
   | RealQuestionnaireAdapterDiagnosticCode
   | QuestionnaireDiagnosticCode;
 

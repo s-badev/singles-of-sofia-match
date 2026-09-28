@@ -50,9 +50,60 @@ const STATUSES = new Set<ParticipantStatus>([
   "withdrawn",
 ]);
 
+/** All codes emitted by matching participant normalization (including legacy mode). */
+export const MATCHING_NORMALIZATION_DIAGNOSTIC_CODES = Object.freeze([
+  "ACCEPTED_GENDER_REQUIRED", "ANSWER_VALUE_REQUIRED", "DUPLICATE_OPTION_COLLAPSED",
+  "EMPTY_ANSWERED_PRIORITY_LIST_NORMALIZED_TO_MISSING", "INVALID_AGE",
+  "INVALID_ANSWER_STATE", "INVALID_DEAL_BREAKER_OPERATOR",
+  "INVALID_DEAL_BREAKER_VALUE", "INVALID_FACT_VALUE_TYPE", "INVALID_IMPORTANCE",
+  "INVALID_PREFERENCE_SCORE", "INVALID_REAL_ANSWER_STATE", "INVALID_REAL_PREFERENCE",
+  "INVALID_REAL_VALUES", "INVALID_SCALE_RANGE", "INVALID_SCALE_VALUE",
+  "INVALID_SELF_ANSWER_STATE", "PREFERENCE_UTILITIES_REQUIRED",
+  "QUESTIONNAIRE_VERSION_MISMATCH", "UNKNOWN_FACT_VALUE", "UNKNOWN_OPTION",
+] as const);
+export type MatchingNormalizationDiagnosticCode =
+  (typeof MATCHING_NORMALIZATION_DIAGNOSTIC_CODES)[number];
+const matchingDiagnosticCodeSet: ReadonlySet<string> =
+  new Set(MATCHING_NORMALIZATION_DIAGNOSTIC_CODES);
+export function isMatchingNormalizationDiagnosticCode(
+  value: unknown,
+): value is MatchingNormalizationDiagnosticCode {
+  return typeof value === "string" && matchingDiagnosticCodeSet.has(value);
+}
+
+const realV1SelfAnswerRoots = [
+  "answers.relationshipIntent.self", "answers.familyPlan.self",
+  "answers.familyFuture.childrenPlan", "answers.familyFuture.marriageView",
+  "answers.lifestyleCategories.socialStyle", "answers.lifestyleCategories.dateStyle",
+  "answers.lifestyleCategories.holidayStyle",
+] as const;
+const realV1PreferenceRoots = [
+  "answers.relationshipIntent.preference", "answers.familyPlan.preference",
+] as const;
+const realV1WeightedTagRoots = [
+  "answers.values", "answers.interests", "answers.desiredQualities",
+] as const;
+const realV1SafePaths: ReadonlySet<string> = new Set([
+  "questionnaireVersion", "gender", "status", "age", "acceptedGenders",
+  "answers.profession.state", "answers.selfQualities", "answers.selfQualities.state",
+  ...realV1SelfAnswerRoots.flatMap((root) => [root, `${root}.state`, `${root}.value`]),
+  ...realV1PreferenceRoots.flatMap((root) => [root, `${root}.state`, `${root}.utilities`]),
+  ...realV1WeightedTagRoots.flatMap((root) => [root, `${root}.state`, `${root}.items`]),
+]);
+
+/** Fail-closed projected path boundary for the adapter-controlled real-v1 cohort. */
+export function isRealV1OrganizerSafeMatchingDiagnosticPath(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  if (realV1SafePaths.has(value)) return true;
+  if (/^acceptedGenders\[(0|[1-9]\d*)\]$/.test(value)) return true;
+  if (/^answers\.(?:values|interests|desiredQualities)\.items\[(0|[1-9]\d*)\]\.(?:value|importance)$/.test(value)) return true;
+  if (/^answers\.selfQualities\.values\[(0|[1-9]\d*)\]$/.test(value)) return true;
+  return /^answers\.(?:relationshipIntent|familyPlan)\.preference\.utilities\[(0|[1-9]\d*)\]\.(?:value|scoreBps)$/.test(value);
+}
+
 type AddDiagnostic = (
   severity: "error" | "warning",
-  code: string,
+  code: MatchingNormalizationDiagnosticCode,
   path: string,
   details?: Readonly<Record<string, string | number | boolean>>,
 ) => void;
