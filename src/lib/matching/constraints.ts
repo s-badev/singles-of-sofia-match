@@ -8,6 +8,33 @@ import type {
 } from "./types";
 import { compareCanonicalStrings, stableStringify } from "./utils";
 
+export const MATCHING_CONSTRAINT_CODES = Object.freeze([
+  "SAME_EVENT", "WOMAN_MAN_PAIR", "PARTICIPANT_INPUT_VALID",
+  "PARTICIPANT_INPUT_INVALID", "PARTICIPANT_ELIGIBLE",
+  "PARTICIPANT_INELIGIBLE", "PARTICIPANT_WITHDRAWN",
+  "GENDER_PREFERENCE_MATCH", "GENDER_PREFERENCE_MISMATCH",
+  "INSUFFICIENT_EVENT_AGE_DATA", "PARTICIPANT_IN_EVENT_AGE_RANGE",
+  "PARTICIPANT_OUTSIDE_EVENT_AGE_RANGE", "NO_EXPLICIT_DEAL_BREAKERS",
+  "INSUFFICIENT_CONSTRAINT_DATA", "EXPLICIT_DEAL_BREAKER", "DEAL_BREAKER_CLEAR",
+] as const);
+export type MatchingConstraintCode = (typeof MATCHING_CONSTRAINT_CODES)[number];
+export const MATCHING_EXCLUSION_CODES = Object.freeze([
+  "SAME_EVENT", "WOMAN_MAN_PAIR", "PARTICIPANT_INPUT_INVALID",
+  "PARTICIPANT_INELIGIBLE", "PARTICIPANT_WITHDRAWN",
+  "GENDER_PREFERENCE_MISMATCH", "INSUFFICIENT_EVENT_AGE_DATA",
+  "PARTICIPANT_OUTSIDE_EVENT_AGE_RANGE", "INSUFFICIENT_CONSTRAINT_DATA",
+  "EXPLICIT_DEAL_BREAKER",
+] as const);
+const constraintCodeSet: ReadonlySet<string> = new Set(MATCHING_CONSTRAINT_CODES);
+const exclusionCodeSet: ReadonlySet<string> = new Set(MATCHING_EXCLUSION_CODES);
+export function isMatchingConstraintCode(value: unknown): boolean {
+  return typeof value === "string" && constraintCodeSet.has(value);
+}
+/** Passing constraint codes must never be projected as exclusion reasons. */
+export function isMatchingExclusionCode(value: unknown): boolean {
+  return typeof value === "string" && exclusionCodeSet.has(value);
+}
+
 export function createPairId(leftId: string, rightId: string): string {
   return JSON.stringify([leftId, rightId].sort(compareCanonicalStrings));
 }
@@ -50,6 +77,15 @@ function triggersDealBreaker(
   }
 }
 
+function constraintResult(
+  code: MatchingConstraintCode,
+  direction: ConstraintDirection,
+  passed: boolean,
+  evidence: ConstraintResult["evidence"],
+): ConstraintResult {
+  return { code, direction, passed, evidence };
+}
+
 function evaluateDealBreakers(
   subject: NormalizedParticipant,
   candidate: NormalizedParticipant,
@@ -57,37 +93,28 @@ function evaluateDealBreakers(
 ): ConstraintResult[] {
   if (subject.dealBreakers.length === 0) {
     return [
-      {
-        code: "NO_EXPLICIT_DEAL_BREAKERS",
-        direction,
-        passed: true,
-        evidence: { subjectParticipantId: subject.participantId },
-      },
+      constraintResult("NO_EXPLICIT_DEAL_BREAKERS", direction, true, {
+        subjectParticipantId: subject.participantId,
+      }),
     ];
   }
 
   return subject.dealBreakers.map<ConstraintResult>((rule) => {
     const candidateValue = candidate.facts[rule.factKey];
     if (candidateValue === undefined) {
-      const result: ConstraintResult = {
-        code: "INSUFFICIENT_CONSTRAINT_DATA",
-        direction,
-        passed: false,
-        evidence: {
-          subjectParticipantId: subject.participantId,
-          candidateParticipantId: candidate.participantId,
-          factKey: rule.factKey,
-        },
-      };
-      return result;
+      return constraintResult("INSUFFICIENT_CONSTRAINT_DATA", direction, false, {
+        subjectParticipantId: subject.participantId,
+        candidateParticipantId: candidate.participantId,
+        factKey: rule.factKey,
+      });
     }
 
     const triggered = triggersDealBreaker(candidateValue, rule);
-    const result: ConstraintResult = {
-      code: triggered ? "EXPLICIT_DEAL_BREAKER" : "DEAL_BREAKER_CLEAR",
+    return constraintResult(
+      triggered ? "EXPLICIT_DEAL_BREAKER" : "DEAL_BREAKER_CLEAR",
       direction,
-      passed: !triggered,
-      evidence: {
+      !triggered,
+      {
         subjectParticipantId: subject.participantId,
         candidateParticipantId: candidate.participantId,
         factKey: rule.factKey,
@@ -95,8 +122,7 @@ function evaluateDealBreakers(
         candidateValue: stableStringify(candidateValue),
         ruleValue: stableStringify(rule.value),
       },
-    };
-    return result;
+    );
   });
 }
 
@@ -107,7 +133,7 @@ export function evaluatePairConstraints(
 ): readonly ConstraintResult[] {
   const results: ConstraintResult[] = [];
   const push = (
-    code: string,
+    code: MatchingConstraintCode,
     direction: ConstraintDirection,
     passed: boolean,
     evidence: Readonly<Record<string, string | number | boolean>>,

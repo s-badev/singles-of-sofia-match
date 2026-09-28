@@ -453,6 +453,17 @@ function exclusionReasons(
     }));
 }
 
+const PAIR_WARNING_CODE = Object.freeze({
+  lowCoverage: "LOW_COVERAGE",
+  noScorableDimensions: "NO_SCORABLE_DIMENSIONS",
+} as const);
+export const MATCHING_PAIR_WARNING_CODES = Object.freeze(Object.values(PAIR_WARNING_CODE));
+type MatchingPairWarningCode = (typeof MATCHING_PAIR_WARNING_CODES)[number];
+const pairWarningCodeSet: ReadonlySet<string> = new Set(MATCHING_PAIR_WARNING_CODES);
+export function isMatchingPairWarningCode(value: unknown): boolean {
+  return typeof value === "string" && pairWarningCodeSet.has(value);
+}
+
 function pairWarnings(
   aToBCoverageBps: number,
   bToACoverageBps: number,
@@ -460,26 +471,26 @@ function pairWarnings(
   aToBScoreAvailable: boolean,
   bToAScoreAvailable: boolean,
 ): Reason[] {
-  const warnings: Reason[] = [];
+  const warnings: (Reason & { readonly code: MatchingPairWarningCode })[] = [];
   if (aToBCoverageBps < thresholdBps) {
     warnings.push({
-      code: "LOW_COVERAGE",
+      code: PAIR_WARNING_CODE.lowCoverage,
       direction: "A_TO_B",
       details: { coverageBps: aToBCoverageBps, thresholdBps },
     });
   }
   if (bToACoverageBps < thresholdBps) {
     warnings.push({
-      code: "LOW_COVERAGE",
+      code: PAIR_WARNING_CODE.lowCoverage,
       direction: "B_TO_A",
       details: { coverageBps: bToACoverageBps, thresholdBps },
     });
   }
   if (!aToBScoreAvailable) {
-    warnings.push({ code: "NO_SCORABLE_DIMENSIONS", direction: "A_TO_B" });
+    warnings.push({ code: PAIR_WARNING_CODE.noScorableDimensions, direction: "A_TO_B" });
   }
   if (!bToAScoreAvailable) {
-    warnings.push({ code: "NO_SCORABLE_DIMENSIONS", direction: "B_TO_A" });
+    warnings.push({ code: PAIR_WARNING_CODE.noScorableDimensions, direction: "B_TO_A" });
   }
   return warnings;
 }

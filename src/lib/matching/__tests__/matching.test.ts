@@ -4,8 +4,8 @@ import {
   DEFAULT_MATCHING_CONFIG,
   DEFAULT_NORMALIZATION_CONFIG,
 } from "../config";
-import { MatchingInputError, runPreEventMatching } from "../engine";
-import { createPairId } from "../constraints";
+import { MatchingInputError, isMatchingPairWarningCode, runPreEventMatching } from "../engine";
+import { createPairId, isMatchingConstraintCode, isMatchingExclusionCode } from "../constraints";
 import { harmonicMean } from "../scoring";
 import type {
   DimensionKey,
@@ -744,6 +744,43 @@ describe("normalization and constraints", () => {
     ).toEqual(["A_TO_B", "B_TO_A"]);
   });
 
+  it("keeps actual deal-breaker pass and failure codes within their producer contracts", () => {
+    const woman = makeParticipant("synthetic-w", "woman", {
+      dealBreakers: [{ factKey: "smoking", operator: "equals", value: "regularly" }],
+    });
+    const clear = runPreEventMatching(makeInput([
+      woman,
+      makeParticipant("synthetic-m", "man", { facts: { smoking: "never" } }),
+    ]));
+    const passing = clear.eligiblePairs[0].constraints.find(
+      ({ code }) => code === "DEAL_BREAKER_CLEAR",
+    );
+    expect(passing).toMatchObject({ direction: "A_TO_B", passed: true });
+    expect(isMatchingConstraintCode(passing?.code)).toBe(true);
+    expect(isMatchingExclusionCode(passing?.code)).toBe(false);
+
+    const noRules = clear.eligiblePairs[0].constraints.find(
+      ({ code }) => code === "NO_EXPLICIT_DEAL_BREAKERS",
+    );
+    expect(noRules).toMatchObject({ direction: "B_TO_A", passed: true });
+    expect(isMatchingConstraintCode(noRules?.code)).toBe(true);
+    expect(isMatchingExclusionCode(noRules?.code)).toBe(false);
+
+    const blocked = runPreEventMatching(makeInput([
+      woman,
+      makeParticipant("synthetic-m", "man", { facts: { smoking: "regularly" } }),
+    ]));
+    const failing = blocked.excludedPairs[0].constraints.find(
+      ({ code }) => code === "EXPLICIT_DEAL_BREAKER",
+    );
+    expect(failing).toMatchObject({ direction: "A_TO_B", passed: false });
+    expect(isMatchingConstraintCode(failing?.code)).toBe(true);
+    expect(isMatchingExclusionCode(failing?.code)).toBe(true);
+    expect(blocked.excludedPairs[0].exclusionReasons).toContainEqual(
+      expect.objectContaining({ code: "EXPLICIT_DEAL_BREAKER", direction: "A_TO_B" }),
+    );
+  });
+
   it.each(INVALID_DEAL_BREAKER_CASES)(
     "rejects $name during participant validation",
     ({ rule, diagnosticCode }) => {
@@ -1004,6 +1041,36 @@ describe("directional scoring and explanations", () => {
     expect(result.rankings.M1.candidates).toHaveLength(0);
   });
 
+  it("validates both warning codes from actual engine emissions", () => {
+    const sparseAnswers: RawQuestionnaireAnswers = {
+      ...allMissingAnswers(),
+      relationshipIntent: {
+        self: { state: "answered", value: "long_term" },
+        preference: { state: "missing" },
+      },
+    };
+    const lowCoverage = getOnlyPair([
+      makeParticipant("synthetic-w", "woman", { answers: sparseAnswers }),
+      makeParticipant("synthetic-m", "man", { answers: sparseAnswers }),
+    ]);
+    expect(lowCoverage.warnings.map(({ code, direction }) => [code, direction])).toEqual([
+      ["LOW_COVERAGE", "A_TO_B"], ["LOW_COVERAGE", "B_TO_A"],
+    ]);
+
+    const noScorable = getOnlyPair([
+      makeParticipant("synthetic-w", "woman", { answers: allMissingAnswers() }),
+      makeParticipant("synthetic-m", "man", { answers: allMissingAnswers() }),
+    ]);
+    expect(noScorable.warnings.map(({ code, direction }) => [code, direction])).toEqual([
+      ["LOW_COVERAGE", "A_TO_B"], ["LOW_COVERAGE", "B_TO_A"],
+      ["NO_SCORABLE_DIMENSIONS", "A_TO_B"], ["NO_SCORABLE_DIMENSIONS", "B_TO_A"],
+    ]);
+    for (const warning of [...lowCoverage.warnings, ...noScorable.warnings]) {
+      expect(isMatchingPairWarningCode(warning.code)).toBe(true);
+    }
+    expect(isMatchingPairWarningCode("PRIVATE_CANARY")).toBe(false);
+  });
+
   it("uses the agreed harmonic mean and handles zero/null boundaries", () => {
     expect(harmonicMean(9_200, 7_600)).toBe(8_324);
     expect(harmonicMean(0, 0)).toBe(0);
@@ -1234,13 +1301,26 @@ describe("ranking and scale behavior", () => {
     expect(result.rankings.W01.candidates).toHaveLength(5);
   });
 
-  it("exports only the pre-event runtime API", async () => {
+  it("exports the pre-event runtime API and producer-owned code contracts", async () => {
     const publicApi = await import("../index");
 
     expect(Object.keys(publicApi).sort()).toEqual([
+      "ALL_DIMENSIONS",
       "DEFAULT_MATCHING_CONFIG",
       "DEFAULT_NORMALIZATION_CONFIG",
+      "MATCHING_CONSTRAINT_CODES",
+      "MATCHING_DIMENSION_REASON_CODES",
+      "MATCHING_EXCLUSION_CODES",
+      "MATCHING_NORMALIZATION_DIAGNOSTIC_CODES",
+      "MATCHING_PAIR_WARNING_CODES",
       "MatchingInputError",
+      "SCORED_DIMENSIONS",
+      "isMatchingConstraintCode",
+      "isMatchingDimensionReasonCode",
+      "isMatchingExclusionCode",
+      "isMatchingNormalizationDiagnosticCode",
+      "isMatchingPairWarningCode",
+      "isRealV1OrganizerSafeMatchingDiagnosticPath",
       "runPreEventMatching",
     ]);
   });

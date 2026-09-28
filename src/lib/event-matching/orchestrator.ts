@@ -13,6 +13,8 @@ import {
   RELATIONSHIP_VALUE_LABELS,
   SELF_DESCRIBED_QUALITY_LABELS,
   SOCIAL_STYLE_LABELS,
+  isQuestionnaireDiagnosticCode,
+  isQuestionnaireDiagnosticPath,
   type QuestionnaireDiagnostic,
   type RealQuestionnaireNormalizationResult,
 } from "../questionnaire";
@@ -20,7 +22,9 @@ import {
   adaptRealQuestionnaireParticipant,
   REAL_V1_SCORING_MATCHING_CONFIG,
   REAL_V1_SCORING_NORMALIZATION_CONFIG,
+  isRealQuestionnaireAdapterDiagnosticCodePath,
 } from "../questionnaire-matching-adapter";
+import { EVENT_INTAKE_DIAGNOSTIC_CODES } from "./types";
 import type {
   EventIntakeDiagnostic,
   RealV1EventMatchingInput,
@@ -32,39 +36,34 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-const questionnaireCodes = new Set([
-  "INVALID_RESPONSE_TYPE", "REQUIRED_FIELD_MISSING", "INVALID_FIELD_TYPE",
-  "INVALID_INTEGER", "INTEGER_OUT_OF_RANGE", "UNKNOWN_OPTION",
-  "INVALID_MULTI_SELECT_ITEM", "DUPLICATE_SELECTION_COLLAPSED",
-  "SELECTION_LIMIT_EXCEEDED", "Q11_ZERO_RANGE_AMBIGUITY",
-]);
-
-const questionnaireFields = [
-  "name", "email", "socialHandle", "gender", "age", "height",
-  "threeWordDescription", "profession", "hobbies", "relationshipIntention",
-  "sharedInterestsImportance", "relationshipValues", "desiredPartnerQualities",
-  "socialStyle", "childrenPlan", "affectionExpression", "selfDescribedQualities",
-  "biggestRedFlag", "perfectDateNight", "holidayPreference", "marriageView",
-];
-const questionnairePaths = new Set(questionnaireFields);
-
-function isStableQuestionnairePath(value: unknown): value is string {
-  if (value === "$") return true;
-  if (typeof value !== "string") return false;
-  const match = /^([A-Za-z]+)(?:\[\d+\])?$/.exec(value);
-  return match !== null && questionnairePaths.has(match[1]);
-}
-
 function isSafeDiagnostic(value: unknown): value is QuestionnaireDiagnostic {
   return isRecord(value) &&
     (value.severity === "error" || value.severity === "warning") &&
-    typeof value.code === "string" && questionnaireCodes.has(value.code) &&
-    isStableQuestionnairePath(value.path) &&
+    isQuestionnaireDiagnosticCode(value.code) &&
+    isQuestionnaireDiagnosticPath(value.path) &&
     (value.details === undefined ||
       (isRecord(value.details) && Object.values(value.details).every((detail) =>
         typeof detail === "string" ||
         typeof detail === "boolean" ||
         (typeof detail === "number" && Number.isFinite(detail)))));
+}
+
+/** Validates organizer-facing intake code/path pairs in their producer stage. */
+export function isEventIntakeDiagnosticCodePath(
+  stage: unknown,
+  code: unknown,
+  path: unknown,
+): boolean {
+  if (stage === "intake") {
+    return code === EVENT_INTAKE_DIAGNOSTIC_CODES[0] && path === "questionnaire";
+  }
+  if (stage === "questionnaire") {
+    return isQuestionnaireDiagnosticCode(code) && isQuestionnaireDiagnosticPath(path);
+  }
+  if (stage === "adapter") {
+    return isRealQuestionnaireAdapterDiagnosticCodePath(code, path);
+  }
+  return false;
 }
 
 function stringOrNull(value: unknown): boolean {
@@ -198,7 +197,7 @@ export function runRealV1EventMatching(input: RealV1EventMatchingInput): RealV1E
       rejectedParticipantIds.push(participantId);
       intakeDiagnostics.push({
         participantId, stage: "intake", severity: "error",
-        code: "INVALID_QUESTIONNAIRE_RESULT", path: "questionnaire",
+        code: EVENT_INTAKE_DIAGNOSTIC_CODES[0], path: "questionnaire",
       });
       continue;
     }

@@ -1,4 +1,10 @@
-export { adaptRealQuestionnaireParticipant } from "./adapter";
+export {
+  adaptRealQuestionnaireParticipant,
+  REAL_QUESTIONNAIRE_ADAPTER_DIAGNOSTIC_CODES,
+  REAL_QUESTIONNAIRE_ADAPTER_DIAGNOSTIC_PATHS,
+  isRealQuestionnaireAdapterDiagnosticCode,
+  isRealQuestionnaireAdapterDiagnosticCodePath,
+} from "./adapter";
 export type {
   RealQuestionnaireAdapterContext,
   RealQuestionnaireAdapterDiagnostic,

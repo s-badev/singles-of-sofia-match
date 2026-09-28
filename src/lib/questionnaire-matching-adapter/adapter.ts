@@ -26,12 +26,37 @@ export interface RealQuestionnaireAdapterOptions {
   readonly mode?: "safe" | "real-v1-scoring";
 }
 
-export type RealQuestionnaireAdapterDiagnosticCode =
-  | "INVALID_STRUCTURAL_INPUT"
-  | "INVALID_ADAPTER_CONTEXT"
-  | "PARTIAL_DESIRED_QUALITY_EVIDENCE_UNSUPPORTED"
-  | "NO_REPRESENTABLE_SELF_QUALITIES"
-  | "REAL_VALUES_SELECTION_LIMIT_EXCEEDED";
+export const REAL_QUESTIONNAIRE_ADAPTER_DIAGNOSTIC_PATHS = Object.freeze({
+  INVALID_STRUCTURAL_INPUT: Object.freeze(["Q4.gender", "Q5.age"]),
+  INVALID_ADAPTER_CONTEXT: Object.freeze([
+    "context.participantId", "context.eventId", "context.status",
+    "context.policyAcceptedGenders",
+  ]),
+  PARTIAL_DESIRED_QUALITY_EVIDENCE_UNSUPPORTED: Object.freeze(["Q13.desiredPartnerQualities"]),
+  NO_REPRESENTABLE_SELF_QUALITIES: Object.freeze(["Q17.selfDescribedQualities"]),
+  REAL_VALUES_SELECTION_LIMIT_EXCEEDED: Object.freeze(["Q12.relationshipValues"]),
+} as const);
+export const REAL_QUESTIONNAIRE_ADAPTER_DIAGNOSTIC_CODES = Object.freeze(Object.keys(
+  REAL_QUESTIONNAIRE_ADAPTER_DIAGNOSTIC_PATHS,
+) as (keyof typeof REAL_QUESTIONNAIRE_ADAPTER_DIAGNOSTIC_PATHS)[]);
+export type RealQuestionnaireAdapterDiagnosticCode = keyof typeof REAL_QUESTIONNAIRE_ADAPTER_DIAGNOSTIC_PATHS;
+
+export function isRealQuestionnaireAdapterDiagnosticCode(
+  value: unknown,
+): value is RealQuestionnaireAdapterDiagnosticCode {
+  return typeof value === "string" &&
+    Object.hasOwn(REAL_QUESTIONNAIRE_ADAPTER_DIAGNOSTIC_PATHS, value);
+}
+
+/** Code and path must be a pair the adapter can emit. */
+export function isRealQuestionnaireAdapterDiagnosticCodePath(
+  code: unknown,
+  path: unknown,
+): boolean {
+  return isRealQuestionnaireAdapterDiagnosticCode(code) &&
+    typeof path === "string" &&
+    (REAL_QUESTIONNAIRE_ADAPTER_DIAGNOSTIC_PATHS[code] as readonly string[]).includes(path);
+}
 
 export interface RealQuestionnaireAdapterDiagnostic {
   readonly severity: "error" | "warning";
