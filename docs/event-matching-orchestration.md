@@ -23,6 +23,8 @@ Each record supplies an opaque `participantId`, its `eventId`, an administrative
 
 The result contains `intakeStatus`, the named `eventPolicy`, submitted/adapted counts, sorted `rejectedParticipantIds`, sorted `intakeDiagnostics`, `scoredPairCount`, and the unmodified `PreEventMatchingResult` as `matching`. `partial` means at least one record was not adapted; it is not an event-allocation outcome. `scoredPairCount` counts engine eligible pairs with `scoringStatus: "SCORED"`. Engine `rankings[participantId].candidates` is the per-participant Top N; there is no global Top N or final allocation. The engine defaults to five, permits 1–20, and breaks ties by mutual score, subject-direction score, minimum directional coverage, then candidate ID.
 
+For an ID-only, JSON-safe organizer view of this completed result, use [`projectOrganizerResult()`](organizer-result-projection.md). It copies canonical scores, rankings, exclusions, diagnostics, and audit metadata without changing matching behavior.
+
 ## Validation and failure
 
 Invalid batch envelopes or event policies, empty/non-string run or event IDs, invalid participant IDs, duplicate IDs after trimming across *all* submitted records, and cross-event records throw privacy-safe `MatchingInputError` with no partial result. The engine validates date, age bands, Top N, config, and its own matching input. No IDs, dates, statuses, or answers are invented.

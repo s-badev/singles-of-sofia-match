@@ -5,7 +5,7 @@
   <img src="https://img.shields.io/badge/Next.js-App-000000?logo=next.js&logoColor=white" alt="Next.js" />
   <img src="https://img.shields.io/badge/Matching-Deterministic-6C63FF" alt="Deterministic Matching" />
   <img src="https://img.shields.io/badge/Scoring-Explainable-2E8B57" alt="Explainable Scoring" />
-  <img src="https://img.shields.io/badge/Tests-386%20Passing-brightgreen" alt="386 Passing Tests" />
+  <img src="https://img.shields.io/badge/Tests-424%20Passing-brightgreen" alt="424 Passing Tests" />
   <img src="https://img.shields.io/badge/AI%20Matching-None-orange" alt="No AI Matching" />
   <img src="https://img.shields.io/badge/Status-Active%20Development-blue" alt="Active Development" />
 </p>
@@ -167,6 +167,8 @@ phase1-real-v1-safe-v1
 Approved Q10/Q12/Family/Lifestyle scoring is an explicit opt-in adapter mode paired with the separate `phase1-real-v1-scoring-v1` configuration. Existing two-argument adapter calls and safe/default configurations retain their historical behavior.
 
 For a complete in-memory event cohort, [`runRealV1EventMatching()`](docs/event-matching-orchestration.md) coordinates that scoring-mode adapter and the existing runner. It reports partial participant intake separately from engine exclusions, without parsing Sheets or Tally data.
+
+[`projectOrganizerResult()`](docs/organizer-result-projection.md) turns a completed event result into a deterministic, JSON-safe, ID-only organizer view without rerunning matching or adding contact data.
 
 ---
 
@@ -365,10 +367,11 @@ Latest verified baseline:
 ```text
 Questionnaire tests: 264
 Adapter tests:       28
-Matching tests:      75
-Event matching:      19
+Matching tests:      78
+Event matching:      29
+Organizer results:   25
 --------------------------------
-Total:              386 passing
+Total:              424 passing
 ```
 
 Run the full verification suite:
@@ -486,6 +489,12 @@ Defines:
 
 Defines the in-memory event input/output contract, partial intake failures, fixed scoring config, privacy boundary, and reuse of the Phase 1 runner.
 
+### Organizer Result Projection
+
+[`docs/organizer-result-projection.md`](docs/organizer-result-projection.md)
+
+Defines the read-only `organizer-v1` ID-only result, ranking and pair views, intake/exclusion separation, and audit metadata.
+
 ---
 
 ## 🗺️ Roadmap
@@ -506,7 +515,8 @@ Defines the in-memory event input/output contract, partial intake failures, fixe
 - Approved real-questionnaire scoring contract
 - Opt-in real-questionnaire scoring implementation
 - Event matching orchestration
-- 386-test verified baseline
+- Organizer result projection
+- 424-test verified baseline
 
 ### 🔄 In Progress
 
